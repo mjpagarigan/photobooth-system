@@ -1326,6 +1326,7 @@ export function App() {
     if (snapshot.screen === 'review') {
       return (
         <ReviewScreen
+          activeFrameId={snapshot.media.frame?.id}
           busy={guestBusy}
           canAccept={snapshot.controls.canAcceptPhotos}
           canRetake={snapshot.controls.canRetakeAll}

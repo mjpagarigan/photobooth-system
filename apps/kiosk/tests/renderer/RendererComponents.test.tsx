@@ -594,6 +594,61 @@ describe('guest screen components', () => {
     );
   });
 
+  it('defaults ReviewScreen selection to activeFrameId and singularizes single-frame copy', async () => {
+    const user = userEvent.setup();
+    const onAccept = vi.fn();
+    const customOneShot = {
+      ...FRAME,
+      id: 'aaaaaaaa-1111-4111-8111-111111111111',
+      name: 'Bordered 4R',
+      width: 3600,
+      height: 2400,
+      slots: [
+        { ...FRAME.slots[0]!, slotIndex: 1, zIndex: 0, x: 0.05, y: 0.05, width: 0.9, height: 0.9 },
+      ],
+    };
+    const noFrame = {
+      ...FRAME,
+      id: 'bbbbbbbb-2222-4222-8222-222222222222',
+      name: 'No Frame (4R)',
+      width: 3600,
+      height: 2400,
+      slots: [{ ...FRAME.slots[0]!, slotIndex: 1, zIndex: 0, x: 0, y: 0, width: 1, height: 1 }],
+    };
+
+    const { rerender } = render(
+      <ReviewScreen
+        activeFrameId={noFrame.id}
+        canAccept
+        canRetake={false}
+        captureUrls={['/a.jpg']}
+        frames={[customOneShot, noFrame]}
+        onAccept={onAccept}
+        onRetake={() => undefined}
+      />,
+    );
+
+    expect(screen.getByTestId('collage-option-2')).toHaveClass('is-selected');
+    expect(screen.getByTestId('collage-option-1')).not.toHaveClass('is-selected');
+
+    await user.click(screen.getByRole('button', { name: /use these photos/i }));
+    expect(onAccept).toHaveBeenCalledWith(noFrame.id, null);
+
+    rerender(
+      <ReviewScreen
+        activeFrameId={noFrame.id}
+        canAccept
+        canRetake={false}
+        captureUrls={['/a.jpg']}
+        frames={[noFrame]}
+        onAccept={onAccept}
+        onRetake={() => undefined}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /all layouts \(1\)/i }));
+    expect(screen.getByText(/choose from all 1 frame for your keepsake\./i)).toBeVisible();
+  });
+
   it('renders one preview per stored frame and supports keyboard-only walkthrough', async () => {
     const user = userEvent.setup();
     const onAccept = vi.fn();
@@ -917,6 +972,18 @@ describe('FrameEditor', () => {
     await user.click(deleteButton);
     await user.click(screen.getByRole('button', { name: 'Delete frame' }));
     expect(onDeleteFrame).toHaveBeenCalledWith(FRAME.id);
+  });
+
+  it('displays singular 1 slot metadata cleanly in the FrameEditor library list', () => {
+    const oneSlotFrame = {
+      ...FRAME,
+      name: 'No Frame (4R)',
+      width: 3600,
+      height: 2400,
+      slots: [{ ...FRAME.slots[0]!, slotIndex: 1, zIndex: 0, x: 0, y: 0, width: 1, height: 1 }],
+    };
+    render(<FrameEditor {...baseProps} frames={[oneSlotFrame]} onSave={() => undefined} />);
+    expect(screen.getByTestId('frame-item-1')).toHaveTextContent('1 slot · rev 1');
   });
 
   it('deletes the clicked row even when a different frame is currently selected', async () => {

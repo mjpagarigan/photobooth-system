@@ -296,9 +296,7 @@ export function FrameEditor({
           <h1 data-screen-heading tabIndex={-1}>
             Frame library
           </h1>
-          <p>
-            Manage every frame available at review time and its photo slot geometry.
-          </p>
+          <p>Manage every frame available at review time and its photo slot geometry.</p>
         </div>
         <Toolbar aria-label="Frame editor actions" className="admin-page-header__actions">
           <ToolbarGroup>
@@ -352,9 +350,12 @@ export function FrameEditor({
                 <FilmStrip aria-hidden="true" weight="bold" />
                 <span className="frame-library__name">{item.name}</span>
                 <span className="frame-library__meta">
-                  {item.slots.length} slots · rev {item.revision}
+                  {item.slots.length === 1 ? '1 slot' : `${item.slots.length} slots`} · rev{' '}
+                  {item.revision}
                 </span>
-                {item.active ? <span className="status-badge status-badge--success">Active</span> : null}
+                {item.active ? (
+                  <span className="status-badge status-badge--success">Active</span>
+                ) : null}
               </button>
               <span className="frame-library__controls">
                 <Button
@@ -398,7 +399,8 @@ export function FrameEditor({
             </div>
           ))}
           <p className="frame-library__hint">
-            Add transparent PNG frames in any aspect ratio. Archived frames disappear from new sessions.
+            Add transparent PNG frames in any aspect ratio. Archived frames disappear from new
+            sessions.
           </p>
         </aside>
 
@@ -497,7 +499,9 @@ export function FrameEditor({
                   value={currentSlots.length}
                   onChange={(event) => changeSlotCount(Number(event.target.value))}
                 />
-                <FieldDescription>Controls how many photos future sessions capture.</FieldDescription>
+                <FieldDescription>
+                  Controls how many photos future sessions capture.
+                </FieldDescription>
               </Field>
               <Button
                 disabled={busy || selectedFrame.active}
@@ -526,12 +530,7 @@ export function FrameEditor({
                 onValueChange={(value) => setSelectedIndex(Number(value))}
                 value={String(selectedIndex)}
               >
-                <TabsList
-                  activateOnFocus
-                  aria-label="Photo slots"
-                  size="lg"
-                  variant="segmented"
-                >
+                <TabsList activateOnFocus aria-label="Photo slots" size="lg" variant="segmented">
                   {currentSlots.map((slot) => (
                     <TabsTab key={slot.slotIndex} value={String(slot.slotIndex)}>
                       Slot {slot.slotIndex}
@@ -540,92 +539,95 @@ export function FrameEditor({
                 </TabsList>
                 {selectedSlot ? (
                   <TabsPanel value={String(selectedIndex)}>
-                  <Fieldset className="slot-inspector__group slot-layer-fieldset">
-                    <FieldsetLegend>Layer order</FieldsetLegend>
-                    <p className="field-description">
-                      Layer {selectedSlot.zIndex + 1} of {currentSlots.length}. Frame artwork always stays on top.
-                    </p>
-                    <div className="slot-layer-actions">
-                      <Button type="button" variant="secondary" onClick={bringForward}>
-                        Bring forward
-                      </Button>
-                      <Button type="button" variant="secondary" onClick={sendToBack}>
-                        Send to back
-                      </Button>
-                    </div>
-                    {layerStatus ? (
-                      <p className="field-description" role="status">{layerStatus}</p>
-                    ) : null}
-                  </Fieldset>
-                  <Fieldset className="slot-inspector__group">
-                    <FieldsetLegend>Position &amp; scale (%)</FieldsetLegend>
-                    <div className="coordinate-grid">
-                      {(['x', 'y', 'width', 'height'] as const).map((field) => (
-                        <Field key={field} name={`${field}-percent`}>
-                          <FieldLabel>
-                            {field === 'x'
-                              ? 'X'
-                              : field === 'y'
-                                ? 'Y'
-                                : field === 'width'
-                                  ? 'Width'
-                                  : 'Height'}{' '}
-                            (%)
-                          </FieldLabel>
-                          <Input
-                            aria-label={`${field} percent`}
-                            max="100"
-                            min="0"
-                            onChange={(event) => updateSelectedPercent(field, event.target.value)}
-                            step="0.1"
-                            type="number"
-                            value={percent(selectedSlot[field])}
-                          />
-                        </Field>
-                      ))}
-                    </div>
-                    <p className="field-description">
-                      Drag the slot on the canvas or enter coordinates. Arrow keys nudge selected
-                      slot.
-                    </p>
-                  </Fieldset>
-                  <Fieldset className="slot-inspector__group">
-                    <FieldsetLegend>
-                      <Crop aria-hidden="true" weight="bold" /> Crop behavior
-                    </FieldsetLegend>
-                    <RadioGroup
-                      aria-label="Crop behavior"
-                      onValueChange={(value) => setCropMode(value as CropMode)}
-                      value={selectedSlot.cropMode}
+                    <Fieldset className="slot-inspector__group slot-layer-fieldset">
+                      <FieldsetLegend>Layer order</FieldsetLegend>
+                      <p className="field-description">
+                        Layer {selectedSlot.zIndex + 1} of {currentSlots.length}. Frame artwork
+                        always stays on top.
+                      </p>
+                      <div className="slot-layer-actions">
+                        <Button type="button" variant="secondary" onClick={bringForward}>
+                          Bring forward
+                        </Button>
+                        <Button type="button" variant="secondary" onClick={sendToBack}>
+                          Send to back
+                        </Button>
+                      </div>
+                      {layerStatus ? (
+                        <p className="field-description" role="status">
+                          {layerStatus}
+                        </p>
+                      ) : null}
+                    </Fieldset>
+                    <Fieldset className="slot-inspector__group">
+                      <FieldsetLegend>Position &amp; scale (%)</FieldsetLegend>
+                      <div className="coordinate-grid">
+                        {(['x', 'y', 'width', 'height'] as const).map((field) => (
+                          <Field key={field} name={`${field}-percent`}>
+                            <FieldLabel>
+                              {field === 'x'
+                                ? 'X'
+                                : field === 'y'
+                                  ? 'Y'
+                                  : field === 'width'
+                                    ? 'Width'
+                                    : 'Height'}{' '}
+                              (%)
+                            </FieldLabel>
+                            <Input
+                              aria-label={`${field} percent`}
+                              max="100"
+                              min="0"
+                              onChange={(event) => updateSelectedPercent(field, event.target.value)}
+                              step="0.1"
+                              type="number"
+                              value={percent(selectedSlot[field])}
+                            />
+                          </Field>
+                        ))}
+                      </div>
+                      <p className="field-description">
+                        Drag the slot on the canvas or enter coordinates. Arrow keys nudge selected
+                        slot.
+                      </p>
+                    </Fieldset>
+                    <Fieldset className="slot-inspector__group">
+                      <FieldsetLegend>
+                        <Crop aria-hidden="true" weight="bold" /> Crop behavior
+                      </FieldsetLegend>
+                      <RadioGroup
+                        aria-label="Crop behavior"
+                        onValueChange={(value) => setCropMode(value as CropMode)}
+                        value={selectedSlot.cropMode}
+                      >
+                        <label
+                          className={`crop-option${selectedSlot.cropMode === 'crop-to-fill' ? ' is-selected' : ''}`}
+                        >
+                          <Radio value="crop-to-fill" />
+                          <span>
+                            <strong>Crop to fill</strong>
+                            <small>Fill entire slot bounds and crop outer margins.</small>
+                          </span>
+                        </label>
+                        <label
+                          className={`crop-option${selectedSlot.cropMode === 'fit' ? ' is-selected' : ''}`}
+                        >
+                          <Radio value="fit" />
+                          <span>
+                            <strong>Fit</strong>
+                            <small>Preserve complete uncropped frame inside bounds.</small>
+                          </span>
+                        </label>
+                      </RadioGroup>
+                    </Fieldset>
+                    <Button
+                      icon={<ArrowCounterClockwise aria-hidden="true" weight="bold" />}
+                      onClick={resetSelected}
+                      variant="secondary"
+                      wide
                     >
-                    <label
-                      className={`crop-option${selectedSlot.cropMode === 'crop-to-fill' ? ' is-selected' : ''}`}
-                    >
-                      <Radio value="crop-to-fill" />
-                      <span>
-                        <strong>Crop to fill</strong>
-                        <small>Fill entire slot bounds and crop outer margins.</small>
-                      </span>
-                    </label>
-                    <label
-                      className={`crop-option${selectedSlot.cropMode === 'fit' ? ' is-selected' : ''}`}
-                    >
-                      <Radio value="fit" />
-                      <span>
-                        <strong>Fit</strong>
-                        <small>Preserve complete uncropped frame inside bounds.</small>
-                      </span>
-                    </label>
-                    </RadioGroup>
-                  </Fieldset>
-                  <Button
-                    icon={<ArrowCounterClockwise aria-hidden="true" weight="bold" />}
-                    onClick={resetSelected}
-                    variant="secondary"
-                    wide
-                  >
-                    Reset slot
-                  </Button>
+                      Reset slot
+                    </Button>
                   </TabsPanel>
                 ) : null}
               </Tabs>

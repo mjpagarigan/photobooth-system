@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 
-import { MINISTRY_FRAMES } from '../../src/main/frame/frame-service.js';
+import { BUILTIN_PRESET_FRAMES, MINISTRY_FRAMES } from '../../src/main/frame/frame-service.js';
 
 const FRAMES_ROOT = fileURLToPath(new URL('../../resources/frames/', import.meta.url));
 
@@ -35,6 +35,20 @@ describe('packaged ministry frame assets', () => {
     // A fully transparent center immediately beside it confirms this is overlay art, not opacity.
     await expect(alphaAt(matFrame, 0.85, 0.26)).resolves.toBeGreaterThanOrEqual(240);
     await expect(alphaAt(matFrame, 0.5, 0.3)).resolves.toBeLessThanOrEqual(16);
+  });
+
+  it('ships No Frame (4R) as a 3600x2400 fully transparent single-slot 4R PNG', async () => {
+    expect(BUILTIN_PRESET_FRAMES).toHaveLength(1);
+    const noFrame = BUILTIN_PRESET_FRAMES[0]!;
+    expect(noFrame.slots).toHaveLength(1);
+
+    const image = sharp(`${FRAMES_ROOT}${noFrame.file}`);
+    const metadata = await image.metadata();
+    const stats = await image.stats();
+
+    expect(metadata).toMatchObject({ format: 'png', width: 3_600, height: 2_400, hasAlpha: true });
+    expect(stats.channels.at(-1)?.min).toBe(0);
+    expect(stats.channels.at(-1)?.max).toBe(0);
   });
 });
 

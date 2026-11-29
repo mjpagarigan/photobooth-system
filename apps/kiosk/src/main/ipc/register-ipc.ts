@@ -617,6 +617,7 @@ async function adminSettings(
   const settings = repository.getSettings();
   await frames.ensureDefaultFrames();
   await frames.ensureMinistryFrames();
+  await frames.ensurePresetFrames();
   const library = frames.getFrameSummaries();
   const activeFrame = library.find((frame) => frame.id === settings.activeFrameId) ?? library[0];
   if (!activeFrame) {

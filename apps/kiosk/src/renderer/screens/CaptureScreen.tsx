@@ -130,7 +130,9 @@ export function CaptureScreen(props: CaptureScreenProps) {
                   Photo {safeShot} of {safeTotal}.{' '}
                   {safeShot < safeTotal
                     ? 'Keep it for the next shot or retake.'
-                    : 'Keep it to review all photos or retake.'}
+                    : safeTotal === 1
+                      ? 'Keep it to continue or retake.'
+                      : 'Keep it to review all photos or retake.'}
                 </p>
                 {props.errorMessage ? (
                   <p className="shot-review-dock__error" role="alert">
