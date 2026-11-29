@@ -22,6 +22,7 @@ export type MockPrinterOptions = {
   /** How long a page takes to print once the printer is ready. */
   printDurationMs?: number;
   initialStatus?: PrinterStatusKind;
+  supportsBorderless?: boolean;
 };
 
 /**
@@ -37,6 +38,7 @@ export class MockPrinterAdapter implements PrinterAdapter {
   private failNextSubmit: 'not_submitted' | 'unknown' | null = null;
   private timer: NodeJS.Timeout | null = null;
   readonly printed: string[] = [];
+  readonly submittedInputs: SubmitPrintInput[] = [];
 
   constructor(private readonly options: MockPrinterOptions) {
     this.status = options.initialStatus ?? 'ready';
@@ -86,6 +88,7 @@ export class MockPrinterAdapter implements PrinterAdapter {
       ],
       margins: { left: 13.3, top: 11.9, right: 13.3, bottom: 19.5 },
       dpi: 300,
+      supportsBorderless: this.options.supportsBorderless ?? false,
     });
   }
 
@@ -102,6 +105,7 @@ export class MockPrinterAdapter implements PrinterAdapter {
     if (this.options.outputDirectory) {
       copyFileSync(input.imagePath, join(this.options.outputDirectory, `${input.documentKey}.png`));
     }
+    this.submittedInputs.push(input);
     const spoolerJobId = this.nextJobId++;
     this.jobs.push({
       spoolerJobId,

@@ -4,6 +4,58 @@ import { PAPER_4R_HUNDREDTHS, type PaperCandidate, type PaperMargins } from '@gr
 export const FALLBACK_PRINT_DPI = 300;
 /** Above this the bitmap only grows the spool file; no photo printer resolves finer at 4R. */
 export const MAX_PRINT_DPI = 600;
+/** Reference DPI used to define borderless overscan calibration profiles (1800 × 1200 px). */
+export const BORDERLESS_REF_DPI = 300;
+
+export type BorderlessProfile = {
+  /** Reference padding in 300-DPI pixels on a 1800 × 1200 landscape 4R canvas. */
+  padLeft: number;
+  padRight: number;
+  padTop: number;
+  padBottom: number;
+  /** Smoothstep feather width in 300-DPI pixels inside the placed photo's left/right edges. */
+  featherX: number;
+  /** Smoothstep feather width in 300-DPI pixels inside the placed photo's top/bottom edges. */
+  featherY: number;
+  /** Gaussian blur radius (300-DPI pixels) for the seamless edge-matched bleed field. */
+  bleedBlurRadius: number;
+};
+
+/**
+ * Approved HP Smart Tank 580-590 (1F3Y2A) borderless 4R overscan calibration:
+ * scaled frame 1733 × 1091 with pad L=54, R=13, T=47, B=62 on 1800 × 1200 produces even ~2.7 mm
+ * outer-frame margins on all four physical edges with zero white borders and zero clipping.
+ */
+export const HP_SMART_TANK_580_BORDERLESS_PROFILE: BorderlessProfile = Object.freeze({
+  padLeft: 54,
+  padRight: 13,
+  padTop: 47,
+  padBottom: 62,
+  featherX: 4,
+  featherY: 9,
+  bleedBlurRadius: 14,
+});
+
+/**
+ * Default symmetric overscan guard for other borderless 4R printers (~2.5–3 mm margin with
+ * edge-matched background bleed and zero white outer borders).
+ */
+export const DEFAULT_BORDERLESS_PROFILE: BorderlessProfile = Object.freeze({
+  padLeft: 42,
+  padRight: 42,
+  padTop: 36,
+  padBottom: 36,
+  featherX: 4,
+  featherY: 9,
+  bleedBlurRadius: 14,
+});
+
+export function borderlessProfileForPrinter(printerName: string): BorderlessProfile {
+  if (/smart\s*tank\s*5[89]\d/i.test(printerName)) {
+    return HP_SMART_TANK_580_BORDERLESS_PROFILE;
+  }
+  return DEFAULT_BORDERLESS_PROFILE;
+}
 
 export function is4rPaper(
   paper: Pick<PaperCandidate, 'widthHundredths' | 'heightHundredths'>,
@@ -43,7 +95,25 @@ export type PrintPlacement = {
 };
 
 /**
- * Decision A: the whole photo fits inside the printable area, centered, never cropped.
+ * Borderless 4R overscan-compensated placement. The photo sits inside the overscan-safe region
+ * while the surrounding padding is filled with a seamless edge-matched background bleed.
+ */
+export function placeOn4rBorderless(dpi: number, profile: BorderlessProfile): PrintPlacement {
+  const pageWidth = Math.round((PAPER_4R_HUNDREDTHS.longEdge / 100) * dpi);
+  const pageHeight = Math.round((PAPER_4R_HUNDREDTHS.shortEdge / 100) * dpi);
+  const scale = dpi / BORDERLESS_REF_DPI;
+  const left = Math.round(profile.padLeft * scale);
+  const right = Math.round(profile.padRight * scale);
+  const top = Math.round(profile.padTop * scale);
+  const bottom = Math.round(profile.padBottom * scale);
+  const width = Math.max(1, pageWidth - left - right);
+  const height = Math.max(1, pageHeight - top - bottom);
+  return { pageWidth, pageHeight, left, top, width, height };
+}
+
+/**
+ * Decision A (bordered fallback): the whole photo fits inside the printable area, centered, never
+ * cropped.
  *
  * Margins arrive in portrait paper coordinates. On a landscape page the portrait top/bottom
  * become the left/right edges and vice versa. Each axis uses its larger margin on both sides so

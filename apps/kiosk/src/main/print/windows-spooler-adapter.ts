@@ -88,6 +88,7 @@ export class WindowsSpoolerAdapter implements PrinterAdapter {
     return PrinterCapabilitiesSchema.parse({
       ...data,
       paperCandidates: asArray(data.paperCandidates),
+      supportsBorderless: Boolean(data.supportsBorderless),
     });
   }
 
@@ -162,6 +163,7 @@ export class WindowsSpoolerAdapter implements PrinterAdapter {
     const child = spawn(
       'powershell.exe',
       [
+        '-STA',
         '-NoLogo',
         '-NoProfile',
         '-NonInteractive',

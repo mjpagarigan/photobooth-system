@@ -22,7 +22,7 @@ import {
 import { AppError, toSafeError } from '../errors.js';
 import type { AppPaths } from '../storage/paths.js';
 import type { PhotoVault } from '../storage/photo-vault.js';
-import { choose4rPaper, printDpi } from './print-layout.js';
+import { borderlessProfileForPrinter, choose4rPaper, printDpi } from './print-layout.js';
 import {
   renderCalibrationPage,
   renderColorTestPage,
@@ -441,8 +441,11 @@ export class PrintService extends EventEmitter implements WorkflowPrintPort {
     const printerName = settings.printerName;
     if (!printerName) return;
     let page: Buffer;
+    let borderless = false;
     try {
-      page = await this.renderJob(job, settings, printerName);
+      const capabilities = await this.getCapabilities(printerName);
+      borderless = Boolean(capabilities.supportsBorderless);
+      page = await this.renderJob(job, settings, printerName, capabilities);
     } catch (error) {
       const safe = toSafeError(error);
       this.prints.markFailed(job.id, safe.code, safe.safeMessage, this.now());
@@ -465,6 +468,7 @@ export class PrintService extends EventEmitter implements WorkflowPrintPort {
           paperName: settings.paperName,
           documentKey: submitting.documentKey,
           imagePath,
+          borderless,
         });
         this.prints.markSpooled(job.id, result.spoolerJobId, this.now());
         this.emitSessionChange(job.sessionId);
@@ -498,12 +502,13 @@ export class PrintService extends EventEmitter implements WorkflowPrintPort {
     job: StoredPrintJob,
     settings: StoredPrinterSettings,
     printerName: string,
+    capabilities: PrinterCapabilities,
   ): Promise<Buffer> {
-    const capabilities = await this.getCapabilities(printerName);
     const options: PrintRenderOptions = {
       margins: capabilities.margins,
       dpi: printDpi(capabilities.dpi),
       iccProfilePath: settings.iccProfilePath,
+      borderless: capabilities.supportsBorderless ? borderlessProfileForPrinter(printerName) : null,
     };
     if (job.kind === 'calibration') return (await renderCalibrationPage(options)).png;
     if (job.kind === 'color_test') return (await renderColorTestPage(options)).png;

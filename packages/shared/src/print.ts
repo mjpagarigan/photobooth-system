@@ -124,6 +124,7 @@ export const PrinterCapabilitiesSchema = z
     paperCandidates: z.array(PaperCandidateSchema),
     margins: PaperMarginsSchema.nullable(),
     dpi: z.number().int().positive().nullable(),
+    supportsBorderless: z.boolean().optional(),
   })
   .strict();
 export type PrinterCapabilities = z.infer<typeof PrinterCapabilitiesSchema>;

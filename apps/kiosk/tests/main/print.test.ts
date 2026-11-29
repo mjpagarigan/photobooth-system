@@ -9,7 +9,15 @@ import {
   MOCK_PRINTER_NAME,
   MockPrinterAdapter,
 } from '../../src/main/print/mock-printer-adapter.js';
-import { choose4rPaper, placeOn4rLandscape, printDpi } from '../../src/main/print/print-layout.js';
+import {
+  borderlessProfileForPrinter,
+  choose4rPaper,
+  DEFAULT_BORDERLESS_PROFILE,
+  HP_SMART_TANK_580_BORDERLESS_PROFILE,
+  placeOn4rBorderless,
+  placeOn4rLandscape,
+  printDpi,
+} from '../../src/main/print/print-layout.js';
 import {
   renderCalibrationPage,
   renderColorTestPage,
@@ -98,6 +106,120 @@ describe('decision A layout: whole photo, centered, never cropped', () => {
   });
 });
 
+describe('borderless 4R overscan layout and edge-matched warm bleed', () => {
+  it('selects the approved HP Smart Tank 580-590 calibration for USB and network queues', () => {
+    expect(borderlessProfileForPrinter('HP Smart Tank 580-590 series')).toBe(
+      HP_SMART_TANK_580_BORDERLESS_PROFILE,
+    );
+    expect(borderlessProfileForPrinter('HP Smart Tank 580-590 series [510DC0]')).toBe(
+      HP_SMART_TANK_580_BORDERLESS_PROFILE,
+    );
+    expect(borderlessProfileForPrinter('L805 Series(Network)')).toBe(DEFAULT_BORDERLESS_PROFILE);
+  });
+
+  it('scales borderless overscan padding accurately at 300 and 600 DPI', () => {
+    expect(placeOn4rBorderless(300, HP_SMART_TANK_580_BORDERLESS_PROFILE)).toEqual({
+      pageWidth: 1_800,
+      pageHeight: 1_200,
+      left: 54,
+      top: 47,
+      width: 1_733,
+      height: 1_091,
+    });
+    expect(placeOn4rBorderless(600, HP_SMART_TANK_580_BORDERLESS_PROFILE)).toEqual({
+      pageWidth: 3_600,
+      pageHeight: 2_400,
+      left: 108,
+      top: 94,
+      width: 3_466,
+      height: 2_182,
+    });
+  });
+
+  it('fills outer overscan bleed with warm edge color (never white) and filters dark foliage', async () => {
+    // Build a 1800x1200 warm cream/gold image with dark green foliage patches along the top edge.
+    const raw = Buffer.alloc(1_800 * 1_200 * 3);
+    for (let y = 0; y < 1_200; y += 1) {
+      for (let x = 0; x < 1_800; x += 1) {
+        const off = (y * 1_800 + x) * 3;
+        const isLeaf = y < 15 && x >= 400 && x < 550;
+        raw[off] = isLeaf ? 35 : 235;
+        raw[off + 1] = isLeaf ? 60 : 210;
+        raw[off + 2] = isLeaf ? 30 : 170;
+      }
+    }
+    const photo = await sharp(raw, { raw: { width: 1_800, height: 1_200, channels: 3 } })
+      .png()
+      .toBuffer();
+
+    const page = await renderPhotoPage(photo, {
+      margins: L110_MARGINS,
+      dpi: 300,
+      iccProfilePath: null,
+      borderless: HP_SMART_TANK_580_BORDERLESS_PROFILE,
+    });
+    expect(page.placement).toEqual({
+      pageWidth: 1_800,
+      pageHeight: 1_200,
+      left: 54,
+      top: 47,
+      width: 1_733,
+      height: 1_091,
+    });
+    const { data, info } = await sharp(page.png).raw().toBuffer({ resolveWithObject: true });
+    expect(info).toMatchObject({ width: 1_800, height: 1_200, channels: 3 });
+    const pixel = (x: number, y: number): [number, number, number] => {
+      const off = (y * info.width + x) * info.channels;
+      return [data[off]!, data[off + 1]!, data[off + 2]!];
+    };
+    // Outer overscan corners must be warm cream/gold, never pure white.
+    for (const [x, y] of [
+      [2, 2],
+      [1_795, 2],
+      [2, 1_195],
+      [1_795, 1_195],
+    ] as const) {
+      const [r, g, b] = pixel(x, y);
+      expect(r).toBeGreaterThan(220);
+      expect(r).toBeLessThan(248);
+      expect(g).toBeGreaterThan(195);
+      expect(g).toBeLessThan(225);
+      expect(b).toBeGreaterThan(155);
+      expect(b).toBeLessThan(185);
+    }
+    // Directly above the dark foliage patch (x=475, y=10) must stay warm cream, not dark green.
+    const [lr, lg, lb] = pixel(475, 10);
+    expect(lr).toBeGreaterThan(215);
+    expect(lg).toBeGreaterThan(190);
+    expect(lb).toBeGreaterThan(150);
+  });
+
+  it('falls back cleanly to edge-matched bleed on cool/non-warm frames without black or white borders', async () => {
+    const coolPhoto = await sharp({
+      create: { width: 1_800, height: 1_200, channels: 3, background: { r: 40, g: 80, b: 145 } },
+    })
+      .png()
+      .toBuffer();
+
+    const page = await renderPhotoPage(coolPhoto, {
+      margins: L110_MARGINS,
+      dpi: 300,
+      iccProfilePath: null,
+      borderless: DEFAULT_BORDERLESS_PROFILE,
+    });
+    const { data, info } = await sharp(page.png).raw().toBuffer({ resolveWithObject: true });
+    const [r, g, b] = [data[0]!, data[1]!, data[2]!];
+    expect(r).toBeGreaterThan(30);
+    expect(r).toBeLessThan(55);
+    expect(g).toBeGreaterThan(68);
+    expect(g).toBeLessThan(95);
+    expect(b).toBeGreaterThan(130);
+    expect(b).toBeLessThan(160);
+    expect(info.width).toBe(1_800);
+    expect(info.height).toBe(1_200);
+  });
+});
+
 describe('print page rendering', () => {
   it('renders a white 6 x 4 in landscape page with the photo inside the printable area', async () => {
     const photo = await sharp({
@@ -156,13 +278,18 @@ afterEach(async () => {
 });
 
 async function createHarness(
-  options: { photo?: { width: number; height: number }; printDurationMs?: number } = {},
+  options: {
+    photo?: { width: number; height: number };
+    printDurationMs?: number;
+    supportsBorderless?: boolean;
+  } = {},
 ): Promise<Harness> {
   const store = createTestStore();
   const prints = new PrintRepository(store.database);
   const printer = new MockPrinterAdapter({
     outputDirectory: null,
     printDurationMs: options.printDurationMs ?? 1,
+    supportsBorderless: options.supportsBorderless ?? false,
   });
   const settings = prints.getPrinterSettings();
   prints.updatePrinterSettings({
@@ -556,5 +683,14 @@ describe('print queue', () => {
     });
 
     unsubscribe();
+  });
+
+  it('submits borderless jobs when the printer capabilities report borderless support', async () => {
+    const { service, printer, sessionId } = await createHarness({ supportsBorderless: true });
+    await service.start();
+    service.reprint(sessionId, 1);
+    await service.runQueuePass();
+    expect(printer.submittedInputs).toHaveLength(1);
+    expect(printer.submittedInputs[0]?.borderless).toBe(true);
   });
 });

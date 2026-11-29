@@ -30,6 +30,8 @@ export type SubmitPrintInput = {
   documentKey: string;
   /** Full-page PNG at page size (6 × 4 in landscape). */
   imagePath: string;
+  /** Request borderless 4R photo-paper PrintTicket submission when supported by the driver. */
+  borderless?: boolean;
 };
 
 export type SubmitPrintResult = { spoolerJobId: number | null };

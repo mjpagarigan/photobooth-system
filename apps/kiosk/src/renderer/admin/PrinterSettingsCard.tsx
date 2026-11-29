@@ -38,6 +38,7 @@ function is4r(paper: PaperCandidate): boolean {
 }
 
 function formatMargins(capabilities: PrinterCapabilities | null): string {
+  if (capabilities?.supportsBorderless) return 'Borderless (calibrated edge bleed)';
   const margins = capabilities?.margins;
   if (!margins) return 'Not reported by the driver';
   const mm = (hundredths: number) => ((hundredths / 100) * 25.4).toFixed(1);
@@ -196,7 +197,9 @@ export function PrinterSettingsCard() {
         <div>
           <h3>4R photo printer</h3>
           <p>
-            Prints landscape 6 x 4 in, bordered. Any Windows printer works, over USB or the network.
+            Prints landscape 6 x 4 in,{' '}
+            {capabilities?.supportsBorderless ? 'borderless' : 'bordered'}. Any Windows printer
+            works, over USB or the network.
             {settings?.adapter === 'mock' ? ' (Test printer active.)' : ''}
           </p>
         </div>
