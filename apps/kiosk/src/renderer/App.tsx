@@ -22,12 +22,7 @@ import {
   isCancellableSessionState,
   isCaptureScreen,
 } from '@grace-booth/shared';
-import {
-  AnchoredToastProvider,
-  Button,
-  ToastProvider,
-  type DialogTone,
-} from '@grace-booth/ui';
+import { AnchoredToastProvider, Button, ToastProvider, type DialogTone } from '@grace-booth/ui';
 
 import { AdminSettings } from './admin/AdminSettings';
 import { AdminShell } from './admin/AdminShell';
@@ -1231,6 +1226,7 @@ export function App() {
     if (snapshot.screen === 'review') {
       return (
         <ReviewScreen
+          activeFrameId={snapshot.media.frame?.id}
           busy={guestBusy}
           canAccept={snapshot.controls.canAcceptPhotos}
           canRetake={snapshot.controls.canRetakeAll}

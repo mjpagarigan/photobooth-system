@@ -637,6 +637,65 @@ test('operator cancels a queued copy and reprints from Recent photos', async () 
   }
 });
 
+test('operator activates 1-shot No Frame (4R), guest captures 1 photo, prints on 4R, and reviews result', async () => {
+  const userData = await createUserDataDirectory();
+  let kiosk: RunningKiosk | null = null;
+  try {
+    kiosk = await launchKiosk(userData, {
+      GRACE_BOOTH_E2E_CAMERA_DELAY_MS: 0,
+      GRACE_BOOTH_E2E_REVIEW_MODE: 'continuous',
+    });
+    const { page, app } = kiosk;
+    await bootstrap(page);
+
+    await unlockAdmin(page);
+    const frameLibrary = page.getByTestId('frame-library');
+    await expect(frameLibrary).toBeVisible();
+    const noFrameRow = frameLibrary
+      .locator('button.frame-library__select')
+      .filter({ hasText: 'No Frame (4R)' });
+    await expect(noFrameRow).toContainText('1 slot');
+    await noFrameRow.click();
+
+    await page.getByRole('button', { name: 'Use for new sessions' }).click();
+    await expect(page.getByRole('button', { name: 'Active for new sessions' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Back to booth' }).click();
+
+    await expect(page.getByTestId('attract-screen')).toBeVisible();
+    await expect(page.getByText('One photo. One keepsake.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Start photo session' }).click();
+    await expect(page.getByTestId('review-screen')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.review-shots img')).toHaveCount(1);
+    await expect(page.getByTestId('collage-option-1')).toContainText('No Frame (4R)');
+    await expect(page.getByTestId('collage-option-1')).toHaveAttribute('aria-checked', 'true');
+
+    await page.getByRole('switch', { name: 'Print this photo' }).click();
+    await page.getByRole('button', { name: 'Use these photos' }).click();
+    await expect(page.getByTestId('final-screen')).toBeVisible({ timeout: 45_000 });
+
+    const finalImage = page.locator('.final-result .photostrip__collage');
+    await expect
+      .poll(() =>
+        finalImage.evaluate((element) =>
+          element instanceof HTMLImageElement && element.complete
+            ? { width: element.naturalWidth, height: element.naturalHeight }
+            : null,
+        ),
+      )
+      .toEqual({ width: 3600, height: 2400 });
+
+    await expect
+      .poll(() => printHandle(app, (handle) => handle.printer.printed.length), {
+        timeout: 20_000,
+      })
+      .toBe(1);
+  } finally {
+    await closeKiosk(kiosk?.app);
+    await removeUserDataDirectory(userData);
+  }
+});
+
 async function launchKiosk(
   userDataDirectory: string,
   overrides: TestEnvironment = {},

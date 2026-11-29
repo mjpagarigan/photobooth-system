@@ -21,6 +21,7 @@ import { isPrinterReady } from '../hooks/usePrinterHealth';
 import { DEFAULT_FRAME_PREVIEW } from '../local-fixtures';
 
 type ReviewScreenProps = {
+  activeFrameId?: string | null | undefined;
   busy?: boolean;
   canAccept: boolean;
   canRetake: boolean;
@@ -33,6 +34,7 @@ type ReviewScreenProps = {
 };
 
 export function ReviewScreen({
+  activeFrameId = null,
   busy = false,
   canAccept,
   canRetake,
@@ -49,10 +51,14 @@ export function ReviewScreen({
   const fallbackFrames = useMemo(() => [DEFAULT_FRAME_PREVIEW], []);
   const options = frames && frames.length > 0 ? frames : fallbackFrames;
   const [selectedRawId, setSelectedRawId] = useState<string | null>(null);
+  const defaultId =
+    activeFrameId && options.some((option) => option.id === activeFrameId)
+      ? activeFrameId
+      : options[0]?.id;
   const selectedId =
     selectedRawId !== null && options.some((option) => option.id === selectedRawId)
       ? selectedRawId
-      : options[0]?.id;
+      : defaultId;
   const selectedOption = options.find((option) => option.id === selectedId);
   const printable =
     printerHealth !== null &&
@@ -279,7 +285,8 @@ export function ReviewScreen({
               <span>All frame layouts</span>
             </DialogTitle>
             <DialogDescription>
-              Choose from all {options.length} frames for your keepsake.
+              Choose from all {options.length} {options.length === 1 ? 'frame' : 'frames'} for your
+              keepsake.
             </DialogDescription>
           </DialogHeader>
 
