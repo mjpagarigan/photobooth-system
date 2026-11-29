@@ -14,7 +14,7 @@ import {
   PRODUCTION_STRIP_EXPORT,
   PRODUCTION_STRIP_JPEG_OPTIONS,
 } from '../../src/main/image/strip-export-config.js';
-import { DEFAULT_FRAME_SLOTS } from '../../src/main/frame/frame-service.js';
+import { DEFAULT_FRAME_SLOTS, NO_FRAME_4R_SLOTS } from '../../src/main/frame/frame-service.js';
 
 let fixturePhotos: [Buffer, Buffer, Buffer];
 let fixtureFrame: Buffer;
@@ -276,6 +276,46 @@ describe('deterministic Sharp collage pipeline', () => {
       locateFace: () => Promise.resolve(null),
     });
     await expect(unavailable.locateFace(fixturePhotos[0])).resolves.toEqual({ x: 0.5, y: 0.5 });
+  });
+
+  it('produces a full-bleed 3600x2400 4R JPEG with zero template border for No Frame (4R)', async () => {
+    const emptyFramePng = await sharp({
+      create: {
+        width: 3_600,
+        height: 2_400,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const solidPhoto = await sharp({
+      create: { width: 1_920, height: 1_080, channels: 3, background: { r: 28, g: 132, b: 214 } },
+    })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+
+    const result = await new ImagePipeline(new CenterCropStrategy()).process({
+      captures: [solidPhoto],
+      framePng: emptyFramePng,
+      slots: NO_FRAME_4R_SLOTS,
+      frameAspectRatio: 3_600 / 2_400,
+    });
+
+    expect(result).toMatchObject({ width: 3_600, height: 2_400 });
+    const raw = await sharp(result.bytes).removeAlpha().raw().toBuffer();
+    for (const sample of [
+      { x: 0, y: 0 },
+      { x: 3_599, y: 0 },
+      { x: 1_800, y: 1_200 },
+      { x: 0, y: 2_399 },
+      { x: 3_599, y: 2_399 },
+    ]) {
+      const offset = (sample.y * 3_600 + sample.x) * 3;
+      expect(raw[offset]).toBeLessThan(60);
+      expect(raw[offset + 1]).toBeGreaterThan(100);
+      expect(raw[offset + 2]).toBeGreaterThan(180);
+    }
   });
 });
 

@@ -7,12 +7,15 @@ import { describe, expect, it } from 'vitest';
 import {
   ANNIVERSARY_FRAME_NAME,
   ANNIVERSARY_FRAME_SLOTS,
+  BUILTIN_PRESET_FRAMES,
   DEFAULT_FRAME_SLOTS,
   FrameService,
   LEGACY_MINISTRY_FAIR_FRAME_SHA256,
   MAT_FRAME_SLOTS,
   MAT_FRAME_NAME,
   MINISTRY_FRAMES,
+  NO_FRAME_4R_NAME,
+  NO_FRAME_4R_SLOTS,
   SUPPORTED_FRAME_ASPECT,
 } from '../../src/main/frame/frame-service.js';
 import type { ImageProcessor } from '../../src/main/image/image-worker-client.js';
@@ -69,7 +72,11 @@ describe('frame import contract', () => {
       fakeProcessor(1_200, 3_599),
     );
     try {
-      const frame = await service.importFrame('near aspect', Buffer.from('png'), DEFAULT_FRAME_SLOTS);
+      const frame = await service.importFrame(
+        'near aspect',
+        Buffer.from('png'),
+        DEFAULT_FRAME_SLOTS,
+      );
       expect(frame.width).toBe(1_200);
       expect(frame.height).toBe(3_599);
     } finally {
@@ -92,7 +99,9 @@ describe('frame import contract', () => {
         DEFAULT_FRAME_SLOTS.slice(0, 2),
       );
       expect(twoSlot.slots).toHaveLength(2);
-      await expect(service.importFrame('bad slots', Buffer.from('png'), [] as never)).rejects.toThrow();
+      await expect(
+        service.importFrame('bad slots', Buffer.from('png'), [] as never),
+      ).rejects.toThrow();
       const frame = await service.importFrame(
         'valid frame',
         Buffer.from('png'),
@@ -206,7 +215,9 @@ describe('frame import contract', () => {
       expect(store.repository.getFrame(disposable.id)?.archived).toBe(true);
 
       // Attempting to delete the last active frame must be rejected
-      expect(() => service.deleteFrame(extra.id)).toThrow(/Cannot delete the only remaining active frame/i);
+      expect(() => service.deleteFrame(extra.id)).toThrow(
+        /Cannot delete the only remaining active frame/i,
+      );
       expect(store.repository.getFrame(extra.id)).not.toBeNull();
     } finally {
       store.close();
@@ -293,7 +304,10 @@ describe('frame import contract', () => {
       expect(service.listFrames().find((f) => f.name === defaults.option2.name)).toBeUndefined();
 
       // Running ensureMinistryFrames must not resurrect an archived ministry frame
-      const importedMinistry = await service.importFrame('NextGen Ministry', Buffer.from('nextgen-png'));
+      const importedMinistry = await service.importFrame(
+        'NextGen Ministry',
+        Buffer.from('nextgen-png'),
+      );
       const sId2 = randomUUID();
       store.repository.createSession(sId2, 1_000);
       store.database.raw
@@ -485,7 +499,12 @@ describe('packaged frame seeding', () => {
       const editedSlots = previous.slots.map((slot, index) =>
         index === 0 ? { ...slot, x: slot.x + 0.005 } : slot,
       );
-      const edited = service.updateLayout(previous.id, previous.name, editedSlots, previous.revision);
+      const edited = service.updateLayout(
+        previous.id,
+        previous.name,
+        editedSlots,
+        previous.revision,
+      );
       const previousArtworkHash = edited.sha256;
 
       await service.ensureMinistryFrames();
@@ -546,6 +565,52 @@ describe('packaged frame seeding', () => {
       expect(resynced).toEqual([]);
       expect(normalizeCalls).toHaveLength(0);
       expect(store.repository.getFrame(edited.id)?.revision).toBe(edited.revision);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('seeds No Frame (4R) without displacing default 3-shot option, skips idempotently, and respects archive', async () => {
+    const store = createTestStore();
+    const normalizeCalls: Uint8Array[] = [];
+    const processor4r: ImageProcessor = {
+      process: () => Promise.reject(new Error('not used')),
+      validateSourceJpeg: () => Promise.reject(new Error('not used')),
+      normalizeFramePng: (bytes) => {
+        normalizeCalls.push(bytes);
+        return Promise.resolve({ bytes: Buffer.from(bytes), width: 3_600, height: 2_400 });
+      },
+      createThumbnail: () => Promise.reject(new Error('not used')),
+      close: () => Promise.resolve(),
+    };
+    const service = new FrameService(store.repository, store.vault, PACKAGED_FRAMES, processor4r);
+    try {
+      const defaults = await service.ensureDefaultFrames();
+      expect(BUILTIN_PRESET_FRAMES).toHaveLength(1);
+
+      const presets = await service.ensurePresetFrames();
+      expect(presets).toHaveLength(1);
+      const noFrame = store.repository.listFrames().find((f) => f.name === NO_FRAME_4R_NAME);
+      expect(noFrame).toMatchObject({
+        name: NO_FRAME_4R_NAME,
+        width: 3_600,
+        height: 2_400,
+        slots: NO_FRAME_4R_SLOTS,
+      });
+      expect(store.repository.getActiveFrame()?.id).toBe(defaults.option1.id);
+
+      normalizeCalls.length = 0;
+      expect(await service.ensurePresetFrames()).toEqual([]);
+      expect(normalizeCalls).toHaveLength(0);
+
+      service.deleteFrame(noFrame!.id);
+      expect(
+        store.repository.listFrames().find((f) => f.name === NO_FRAME_4R_NAME),
+      ).toBeUndefined();
+      expect(await service.ensurePresetFrames()).toEqual([]);
+      expect(
+        store.repository.listFrames().find((f) => f.name === NO_FRAME_4R_NAME),
+      ).toBeUndefined();
     } finally {
       store.close();
     }

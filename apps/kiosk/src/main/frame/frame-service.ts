@@ -100,100 +100,393 @@ export const MINISTRY_FRAMES: { name: string; file: string; slots: FrameLayout }
     name: 'NextGen Ministry',
     file: 'nextgen-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.222222, width: 0.851667, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.075, y: 0.430556, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.638889, width: 0.851667, height: 0.162778, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.222222,
+        width: 0.851667,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.075,
+        y: 0.430556,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.638889,
+        width: 0.851667,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'B1G Singles Ministry',
     file: 'b1g-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.068333, y: 0.226667, width: 0.85, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.065, y: 0.435, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.068333, y: 0.642778, width: 0.85, height: 0.163333, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.068333,
+        y: 0.226667,
+        width: 0.85,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.065,
+        y: 0.435,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.068333,
+        y: 0.642778,
+        width: 0.85,
+        height: 0.163333,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Across Ministry',
     file: 'across-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.208889, width: 0.85, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.073333, y: 0.417222, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.625, width: 0.85, height: 0.163333, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.208889,
+        width: 0.85,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.073333,
+        y: 0.417222,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.625,
+        width: 0.85,
+        height: 0.163333,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Movement Ministry',
     file: 'movement-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.2, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.073333, y: 0.408333, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.616667, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.2,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.073333,
+        y: 0.408333,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.616667,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Women 2 Women (W2W)',
     file: 'w2w-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.234444, width: 0.848333, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.075, y: 0.443333, width: 0.848333, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.651111, width: 0.848333, height: 0.162778, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.234444,
+        width: 0.848333,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.075,
+        y: 0.443333,
+        width: 0.848333,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.651111,
+        width: 0.848333,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Living Free Ministry',
     file: 'living-free-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.21, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.073333, y: 0.418889, width: 0.85, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.626667, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.21,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.073333,
+        y: 0.418889,
+        width: 0.85,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.626667,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Host Team',
     file: 'host-team-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.228889, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.073333, y: 0.437778, width: 0.85, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.645556, width: 0.85, height: 0.163333, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.228889,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.073333,
+        y: 0.437778,
+        width: 0.85,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.645556,
+        width: 0.85,
+        height: 0.163333,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Ushering Ministry',
     file: 'ushering-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.267778, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.073333, y: 0.476667, width: 0.85, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.684444, width: 0.85, height: 0.163333, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.267778,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.073333,
+        y: 0.476667,
+        width: 0.85,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.684444,
+        width: 0.85,
+        height: 0.163333,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Exalt Worship Ministry',
     file: 'exalt-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.216667, width: 0.85, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.073333, y: 0.425, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.633333, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.216667,
+        width: 0.85,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.073333,
+        y: 0.425,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.633333,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'Elevate Youth',
     file: 'elevate-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.076667, y: 0.228889, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.073333, y: 0.437778, width: 0.85, height: 0.162222, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.076667, y: 0.645556, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.076667,
+        y: 0.228889,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.073333,
+        y: 0.437778,
+        width: 0.85,
+        height: 0.162222,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.076667,
+        y: 0.645556,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
     ]),
   },
   {
     name: 'M.A.T. Ministry',
     file: 'mat-ministry-frame.png',
     slots: FrameLayoutSchema.parse([
-      { slotIndex: 1, name: 'Photo 1', x: 0.071667, y: 0.236667, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 2, name: 'Photo 2', x: 0.068333, y: 0.445, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
-      { slotIndex: 3, name: 'Photo 3', x: 0.071667, y: 0.653333, width: 0.85, height: 0.162778, cropMode: 'crop-to-fill' },
+      {
+        slotIndex: 1,
+        name: 'Photo 1',
+        x: 0.071667,
+        y: 0.236667,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        name: 'Photo 2',
+        x: 0.068333,
+        y: 0.445,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 3,
+        name: 'Photo 3',
+        x: 0.071667,
+        y: 0.653333,
+        width: 0.85,
+        height: 0.162778,
+        cropMode: 'crop-to-fill',
+      },
     ]),
+  },
+];
+
+export const NO_FRAME_4R_NAME = 'No Frame (4R)';
+export const NO_FRAME_4R_FILE = 'no-frame-4r.png';
+export const NO_FRAME_4R_SLOTS: FrameLayout = FrameLayoutSchema.parse([
+  {
+    slotIndex: 1,
+    zIndex: 0,
+    name: 'Photo 1',
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+    cropMode: 'crop-to-fill',
+  },
+]);
+
+export type PackagedFrameAsset = {
+  name: string;
+  file: string;
+  slots: FrameLayout;
+};
+
+export const BUILTIN_PRESET_FRAMES: readonly PackagedFrameAsset[] = [
+  {
+    name: NO_FRAME_4R_NAME,
+    file: NO_FRAME_4R_FILE,
+    slots: NO_FRAME_4R_SLOTS,
   },
 ];
 
@@ -206,20 +499,25 @@ export function createStarterSlots(count: number, width: number, height: number)
   const safeCount = Math.max(1, Math.min(10, Math.trunc(count)));
   const inset = 0.04;
   const gutter = 0.025;
-  const columns = Math.min(safeCount, Math.max(1, Math.ceil(Math.sqrt(safeCount * (width / height)))));
+  const columns = Math.min(
+    safeCount,
+    Math.max(1, Math.ceil(Math.sqrt(safeCount * (width / height)))),
+  );
   const rows = Math.ceil(safeCount / columns);
   const slotWidth = (1 - inset * 2 - gutter * (columns - 1)) / columns;
   const slotHeight = (1 - inset * 2 - gutter * (rows - 1)) / rows;
-  return FrameLayoutSchema.parse(Array.from({ length: safeCount }, (_, index) => ({
-    slotIndex: index + 1,
-    zIndex: index,
-    name: `Photo ${index + 1}`,
-    x: inset + (index % columns) * (slotWidth + gutter),
-    y: inset + Math.floor(index / columns) * (slotHeight + gutter),
-    width: slotWidth,
-    height: slotHeight,
-    cropMode: 'crop-to-fill',
-  })));
+  return FrameLayoutSchema.parse(
+    Array.from({ length: safeCount }, (_, index) => ({
+      slotIndex: index + 1,
+      zIndex: index,
+      name: `Photo ${index + 1}`,
+      x: inset + (index % columns) * (slotWidth + gutter),
+      y: inset + Math.floor(index / columns) * (slotHeight + gutter),
+      width: slotWidth,
+      height: slotHeight,
+      cropMode: 'crop-to-fill',
+    })),
+  );
 }
 
 type PackagedFramePaths = {
@@ -310,51 +608,66 @@ export class FrameService {
    * ministry-specific photostrip layouts. Automatically synchronizes calibrated slot positions and artwork.
    */
   async ensureMinistryFrames(): Promise<StoredFrame[]> {
+    return this.ensurePackagedLibraryFrames(MINISTRY_FRAMES);
+  }
+
+  /**
+   * Seeds built-in non-ministry presets (such as the 1-shot 4R No Frame option) into the library
+   * unless archived by an operator.
+   */
+  async ensurePresetFrames(): Promise<StoredFrame[]> {
+    return this.ensurePackagedLibraryFrames(BUILTIN_PRESET_FRAMES);
+  }
+
+  private async ensurePackagedLibraryFrames(
+    specs: readonly PackagedFrameAsset[],
+  ): Promise<StoredFrame[]> {
     const seeded: StoredFrame[] = [];
     const framesDir = dirname(this.packagedFramePaths.option1);
     const allFrames = this.repository.listAllFrames();
-    for (const ministry of MINISTRY_FRAMES) {
+    for (const spec of specs) {
       const existing = allFrames.find(
-        (f) => f.name === ministry.name || f.name.toLowerCase() === ministry.name.toLowerCase(),
+        (f) => f.name === spec.name || f.name.toLowerCase() === spec.name.toLowerCase(),
       );
       if (existing?.archived) {
         // Operator archived this frame. Never resurrect.
         continue;
       }
+      let bytes: Buffer;
       try {
-        const filePath = join(framesDir, ministry.file);
-        const bytes = await readFile(filePath);
-        const rawSha256 = createHash('sha256').update(bytes).digest('hex');
-        if (existing) {
-          const isUntouchedShippedFrame = existing.revision === 0;
-          const isSlotMismatch = JSON.stringify(existing.slots) !== JSON.stringify(ministry.slots);
-          const needsSlotUpdate = isUntouchedShippedFrame && isSlotMismatch;
-          const knownNormalizedHash =
-            existing.sha256 === rawSha256
-              ? rawSha256
-              : this.normalizedHashByRawHash.get(rawSha256);
-          if (!needsSlotUpdate && knownNormalizedHash === existing.sha256) {
-            continue;
-          }
-          const normalized = await this.imageProcessor.normalizeFramePng(bytes);
-          const normalizedSha256 = createHash('sha256').update(normalized.bytes).digest('hex');
-          this.normalizedHashByRawHash.set(rawSha256, normalizedSha256);
-          if (needsSlotUpdate || existing.sha256 !== normalizedSha256) {
-            seeded.push(
-              this.replacePackagedArtwork(
-                existing,
-                normalized,
-                isUntouchedShippedFrame ? ministry.slots : undefined,
-              ),
-            );
-          }
-        } else {
-          const imported = await this.importLibraryFrame(ministry.name, bytes, ministry.slots);
-          this.normalizedHashByRawHash.set(rawSha256, imported.sha256);
-          seeded.push(imported);
+        bytes = await readFile(join(framesDir, spec.file));
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+          continue;
         }
-      } catch {
-        // Additional ministry frame file not available in test harness, skip silently.
+        throw error;
+      }
+      const rawSha256 = createHash('sha256').update(bytes).digest('hex');
+      if (existing) {
+        const isUntouchedShippedFrame = existing.revision === 0;
+        const isSlotMismatch = JSON.stringify(existing.slots) !== JSON.stringify(spec.slots);
+        const needsSlotUpdate = isUntouchedShippedFrame && isSlotMismatch;
+        const knownNormalizedHash =
+          existing.sha256 === rawSha256 ? rawSha256 : this.normalizedHashByRawHash.get(rawSha256);
+        if (!needsSlotUpdate && knownNormalizedHash === existing.sha256) {
+          continue;
+        }
+        const normalized = await this.imageProcessor.normalizeFramePng(bytes);
+        const normalizedSha256 = createHash('sha256').update(normalized.bytes).digest('hex');
+        this.normalizedHashByRawHash.set(rawSha256, normalizedSha256);
+        if (needsSlotUpdate || existing.sha256 !== normalizedSha256) {
+          seeded.push(
+            this.replacePackagedArtwork(
+              existing,
+              normalized,
+              isUntouchedShippedFrame ? spec.slots : undefined,
+            ),
+          );
+        }
+      } else {
+        const imported = await this.importLibraryFrame(spec.name, bytes, spec.slots);
+        this.normalizedHashByRawHash.set(rawSha256, imported.sha256);
+        seeded.push(imported);
       }
     }
     return seeded;
@@ -374,9 +687,15 @@ export class FrameService {
     return this.importLibraryFrame(name, bytes, slots);
   }
 
-  async inspectFrame(bytes: Uint8Array): Promise<{ width: number; height: number; byteSize: number }> {
+  async inspectFrame(
+    bytes: Uint8Array,
+  ): Promise<{ width: number; height: number; byteSize: number }> {
     const normalized = await this.imageProcessor.normalizeFramePng(bytes);
-    return { width: normalized.width, height: normalized.height, byteSize: normalized.bytes.byteLength };
+    return {
+      width: normalized.width,
+      height: normalized.height,
+      byteSize: normalized.bytes.byteLength,
+    };
   }
 
   listFrames(): StoredFrame[] {
@@ -449,9 +768,10 @@ export class FrameService {
   }
 
   toSummary(frame: StoredFrame): FrameSummary {
-    const slots = new Set(frame.slots.map((slot) => slot.zIndex)).size > 1
-      ? frame.slots
-      : frame.slots.map((slot) => ({ ...slot, zIndex: slot.slotIndex - 1 }));
+    const slots =
+      new Set(frame.slots.map((slot) => slot.zIndex)).size > 1
+        ? frame.slots
+        : frame.slots.map((slot) => ({ ...slot, zIndex: slot.slotIndex - 1 }));
     return {
       id: frame.id,
       name: frame.name,

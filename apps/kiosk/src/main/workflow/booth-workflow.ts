@@ -106,6 +106,9 @@ export class BoothWorkflow {
     await (
       this.frameService as Partial<Pick<FrameService, 'ensureMinistryFrames'>>
     ).ensureMinistryFrames?.();
+    await (
+      this.frameService as Partial<Pick<FrameService, 'ensurePresetFrames'>>
+    ).ensurePresetFrames?.();
     const recovered = this.repository.getLatestIncompleteSession();
     this.activeSessionId = recovered?.id ?? null;
     try {
@@ -985,7 +988,10 @@ export class BoothWorkflow {
       const isNowActive = isQrStationPrintActive(next);
       const needsTimerUpdate =
         wasActive !== isNowActive || (!isNowActive && this.qrStationState.expiresAt === null);
-      if (!isSameSessionPrintStatus(this.qrStationState.printStatus ?? null, next) || needsTimerUpdate) {
+      if (
+        !isSameSessionPrintStatus(this.qrStationState.printStatus ?? null, next) ||
+        needsTimerUpdate
+      ) {
         const duration =
           this.qrStationState.durationSeconds ||
           this.repository.getSettings().qrDismissSeconds ||

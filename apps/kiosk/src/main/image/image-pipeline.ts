@@ -83,54 +83,69 @@ export class ImagePipeline {
       input.captures.map((capture) => this.cropStrategy.locateFace(capture)),
     );
     const renderedSlots = await Promise.all(
-      [...slots].sort((left, right) => left.zIndex - right.zIndex).map(async (slot) => {
-        const sourceIndex = slot.slotIndex - 1;
-        const capture = input.captures[sourceIndex];
-        const metadata = captureMetadata[sourceIndex];
-        if (!capture || !metadata)
-          throw new AppError('capture_count', `${slots.length} photos are required.`);
-        const box = slotBox(slot, canvas.width, canvas.height);
-        const corrected = orientedSize(metadata);
-        let pipeline = sharp(capture, {
-          failOn: 'warning',
-          limitInputPixels: MAX_INPUT_PIXELS,
-        }).rotate();
-        if (slot.cropMode === 'crop-to-fill') {
-          const focus = focusPoints[sourceIndex] ?? { x: 0.5, y: 0.5 };
-          const region = cropRegion(
-            corrected.width,
-            corrected.height,
-            box.width / box.height,
-            focus,
-          );
-          pipeline = pipeline.extract(region).resize(box.width, box.height, { fit: 'fill' });
-        } else {
-          pipeline = pipeline.resize(box.width, box.height, {
-            fit: 'contain',
-            background: { r: 248, g: 247, b: 243, alpha: 1 },
-          });
-        }
-        const rendered = await pipeline.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-        return {
-          input: rendered.data,
-          raw: {
-            width: rendered.info.width,
-            height: rendered.info.height,
-            channels: rendered.info.channels,
-          },
-          left: box.left,
-          top: box.top,
-        };
-      }),
+      [...slots]
+        .sort((left, right) => left.zIndex - right.zIndex)
+        .map(async (slot) => {
+          const sourceIndex = slot.slotIndex - 1;
+          const capture = input.captures[sourceIndex];
+          const metadata = captureMetadata[sourceIndex];
+          if (!capture || !metadata)
+            throw new AppError('capture_count', `${slots.length} photos are required.`);
+          const box = slotBox(slot, canvas.width, canvas.height);
+          const corrected = orientedSize(metadata);
+          let pipeline = sharp(capture, {
+            failOn: 'warning',
+            limitInputPixels: MAX_INPUT_PIXELS,
+          }).rotate();
+          if (slot.cropMode === 'crop-to-fill') {
+            const focus = focusPoints[sourceIndex] ?? { x: 0.5, y: 0.5 };
+            const region = cropRegion(
+              corrected.width,
+              corrected.height,
+              box.width / box.height,
+              focus,
+            );
+            pipeline = pipeline.extract(region).resize(box.width, box.height, { fit: 'fill' });
+          } else {
+            pipeline = pipeline.resize(box.width, box.height, {
+              fit: 'contain',
+              background: { r: 248, g: 247, b: 243, alpha: 1 },
+            });
+          }
+          const rendered = await pipeline.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+          return {
+            input: rendered.data,
+            raw: {
+              width: rendered.info.width,
+              height: rendered.info.height,
+              channels: rendered.info.channels,
+            },
+            left: box.left,
+            top: box.top,
+          };
+        }),
     );
     const slotsComplete = performance.now();
 
-    const frameOverlay = await sharp(input.framePng, { limitInputPixels: MAX_INPUT_PIXELS })
-      .rotate()
-      .resize(canvas.width, canvas.height, { fit: 'fill' })
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+    const composites = [...renderedSlots];
+    if (alphaStats.max > 0) {
+      const frameOverlay = await sharp(input.framePng, { limitInputPixels: MAX_INPUT_PIXELS })
+        .rotate()
+        .resize(canvas.width, canvas.height, { fit: 'fill' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      composites.push({
+        input: frameOverlay.data,
+        raw: {
+          width: frameOverlay.info.width,
+          height: frameOverlay.info.height,
+          channels: frameOverlay.info.channels,
+        },
+        left: 0,
+        top: 0,
+      });
+    }
     const bytes = await sharp({
       create: {
         width: canvas.width,
@@ -139,19 +154,7 @@ export class ImagePipeline {
         background: { r: 248, g: 247, b: 243 },
       },
     })
-      .composite([
-        ...renderedSlots,
-        {
-          input: frameOverlay.data,
-          raw: {
-            width: frameOverlay.info.width,
-            height: frameOverlay.info.height,
-            channels: frameOverlay.info.channels,
-          },
-          left: 0,
-          top: 0,
-        },
-      ])
+      .composite(composites)
       .toColourspace(PRODUCTION_STRIP_EXPORT.colourspace)
       .withMetadata({ density: PRODUCTION_STRIP_EXPORT.densityDpi })
       .jpeg(PRODUCTION_STRIP_JPEG_OPTIONS)

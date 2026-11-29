@@ -23,7 +23,7 @@ import type { UploadQueue } from '../../src/main/cloud/upload-queue.js';
 import type { CapturePolicyOverride } from '../../src/main/config.js';
 import { PrintRepository } from '../../src/main/database/print-repository.js';
 import type { StoredFrame } from '../../src/main/database/repositories.js';
-import type { FrameService } from '../../src/main/frame/frame-service.js';
+import { FrameService, NO_FRAME_4R_NAME } from '../../src/main/frame/frame-service.js';
 import type { ImageProcessor } from '../../src/main/image/image-worker-client.js';
 import {
   MOCK_PRINTER_NAME,
@@ -1443,6 +1443,104 @@ describe('print choice at review', () => {
     expect(requests).toEqual([]);
   });
 
+  it('runs a 1-shot printable 4R session when a 1-slot No Frame preset is activated', async () => {
+    const requests: [string, number][] = [];
+    const print: WorkflowPrintPort = {
+      requestSessionPrint: (sessionId: string, copies: number) =>
+        requests.push([sessionId, copies]),
+      attachSessionPhoto: () => undefined,
+      discardWaitingSessionPrint: () => undefined,
+      getSessionPrintStatus: () => null,
+      subscribeSessionChanges: () => () => undefined,
+    };
+    const testStore = createTestStore();
+    store = testStore;
+    const queue = new FakeUploadQueue();
+    const camera = new SequencedCamera(['ready', 'ready']);
+    const imageProcessor: ImageProcessor = {
+      process: () => Promise.reject(new Error('not used')),
+      validateSourceJpeg: () => Promise.reject(new Error('not used')),
+      normalizeFramePng: (bytes) =>
+        sharp(bytes)
+          .metadata()
+          .then((meta) => ({
+            bytes: Buffer.from(bytes),
+            width: meta.width,
+            height: meta.height,
+          })),
+      createThumbnail: () => Promise.reject(new Error('not used')),
+      close: () => Promise.resolve(),
+    };
+    const frames = new FrameService(
+      testStore.repository,
+      testStore.vault,
+      {
+        option1: fileURLToPath(new URL('../../resources/frames/mat-frame.png', import.meta.url)),
+        option2: fileURLToPath(new URL('../../resources/frames/anniv-frame.png', import.meta.url)),
+      },
+      imageProcessor,
+    );
+    const qrService = {
+      render: () => Promise.resolve({ imageDataUrl: 'data:image/png;base64,mockqr' }),
+    } as unknown as QrService;
+    workflow = new BoothWorkflow(
+      testStore.repository,
+      testStore.vault,
+      camera,
+      frames,
+      imageProcessor,
+      queue as unknown as UploadQueue,
+      qrService,
+      {
+        captureOverride: { countdownMs: 60_000, reviewMode: 'continuous' },
+        isDualDisplayActive: () => false,
+        now: () => 2_000,
+        print,
+      },
+    );
+    await workflow.initialize();
+
+    const noFrame = frames.listFrames().find((frame) => frame.name === NO_FRAME_4R_NAME);
+    expect(noFrame).toBeDefined();
+    frames.activateFrame(noFrame!.id);
+
+    const started = await workflow.start();
+    expect(started.requiredShotCount).toBe(1);
+
+    testStore.repository.transitionSession(
+      started.sessionId!,
+      ['countdown'],
+      'capturing',
+      {},
+      2_000,
+    );
+    const vaultFile = testStore.vault.write('pending', Buffer.from('shot-1-jpeg'));
+    testStore.repository.addCapture(
+      {
+        id: randomUUID(),
+        sessionId: started.sessionId!,
+        kind: 'capture',
+        retakeRound: 0,
+        shotNumber: 1,
+        encryptedPath: vaultFile.relativePath,
+        width: 1_920,
+        height: 1_080,
+        byteSize: vaultFile.byteSize,
+        sha256: vaultFile.sha256,
+        createdAt: 2_100,
+      },
+      2_100,
+    );
+
+    const reviewSnap = workflow.getSnapshot();
+    expect(reviewSnap.screen).toBe('review');
+    expect(reviewSnap.media.frames?.map((frame) => frame.id)).toContain(noFrame!.id);
+    expect(reviewSnap.media.frame).toMatchObject({ id: noFrame!.id, name: NO_FRAME_4R_NAME });
+
+    workflow.acceptPhotos(noFrame!.id, { copies: 2 });
+    expect(requests).toEqual([[started.sessionId!, 2]]);
+  }, 15_000);
+
   it('projects live print transitions, health pauses, reprints, and deduplication on single display', async () => {
     const testStore = createTestStore();
     store = testStore;
@@ -1795,7 +1893,12 @@ describe('print choice at review', () => {
 
     try {
       const collageBytes = await sharp({
-        create: { width: 1_800, height: 1_200, channels: 3, background: { r: 220, g: 220, b: 220 } },
+        create: {
+          width: 1_800,
+          height: 1_200,
+          channels: 3,
+          background: { r: 220, g: 220, b: 220 },
+        },
       })
         .jpeg({ quality: 80 })
         .toBuffer();
