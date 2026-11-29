@@ -1,6 +1,6 @@
 {
   "name": "@grace-booth/kiosk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Secure offline-first Grace Booth Electron kiosk",
   "type": "module",
