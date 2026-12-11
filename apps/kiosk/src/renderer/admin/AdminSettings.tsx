@@ -725,8 +725,11 @@ export function AdminSettings({
                           : 'Continuous shooting'}{' '}
                         · {settings.capture.countdownSeconds}s countdown
                         <small>
-                          {settings.activeFrame.name} ({settings.activeFrame.slots.length}{' '}
-                          {settings.activeFrame.slots.length === 1 ? 'slot' : 'slots'})
+                          {settings.activeFrame
+                            ? `${settings.activeFrame.name} (${settings.activeFrame.slots.length} ${
+                                settings.activeFrame.slots.length === 1 ? 'slot' : 'slots'
+                              })`
+                            : 'None configured · Add a frame in Frame Editor'}
                         </small>
                       </dd>
                     </div>

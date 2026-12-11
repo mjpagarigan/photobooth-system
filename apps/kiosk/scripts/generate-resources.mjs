@@ -105,17 +105,6 @@ const recoverySvg = `
     <path d="M330 795 Q395 570 450 795 M410 795 Q480 510 548 795 M1190 775 Q1250 575 1310 775" fill="none" stroke="#e3c990" stroke-width="9" opacity=".75"/>
   </svg>`;
 
-const frameSvg = `
-  <svg xmlns="http://www.w3.org/2000/svg" width="2700" height="1800" viewBox="0 0 2700 1800">
-    <rect x="18" y="18" width="2664" height="1764" rx="70" fill="none" stroke="#fffdf6" stroke-width="96"/>
-    <rect x="66" y="66" width="2568" height="1668" rx="42" fill="none" stroke="#00327d" stroke-width="18"/>
-    <path d="M114 290 H2586 M114 1510 H2586" stroke="#fffdf6" stroke-width="92"/>
-    <path d="M114 290 H2586 M114 1510 H2586" stroke="#0047ab" stroke-width="8"/>
-    <circle cx="250" cy="1625" r="44" fill="#0047ab"/>
-    <path d="M250 1597v56M222 1625h56" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
-    <text x="1350" y="1685" text-anchor="middle" fill="#00327d" font-family="Arial, sans-serif" font-size="76" font-weight="700" letter-spacing="4">GRACE BOOTH</text>
-  </svg>`;
-
 const createWave = ({ durationSeconds, frequency, gain, sampleRate = 44_100, noise = false }) => {
   const sampleCount = Math.floor(durationSeconds * sampleRate);
   const dataSize = sampleCount * 2;
@@ -163,7 +152,6 @@ const skipGeneratedBackground = async (relativePath, svg, options = {}) => {
 
 await skipGeneratedBackground('backgrounds/attract.jpg', attractSvg, { jpeg: true });
 await saveSvgAsImage('backgrounds/recovery.jpg', recoverySvg, { jpeg: true });
-await saveSvgAsImage('frames/default-frame.png', frameSvg);
 
 const palettes = [
   ['#91b6d9', '#a9b5a3', '#dce8f4', '#00327d', '#b76b56'],
@@ -195,4 +183,4 @@ await writeFile(
   createWave({ durationSeconds: 0.24, frequency: 140, gain: 0.36, noise: true }),
 );
 
-console.log('Generated packaged Grace Booth fixtures, frame, backgrounds, and audio cues.');
+console.log('Generated packaged Grace Booth fixtures, backgrounds, and audio cues.');

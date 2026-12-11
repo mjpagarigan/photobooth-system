@@ -46,7 +46,7 @@ function parseCountdownSeconds(raw: string): number | null {
 }
 
 type CaptureSettingsCardProps = {
-  activeFrame: FrameSummary;
+  activeFrame: FrameSummary | null;
   busy?: boolean;
   capture: CaptureSettings;
   onOpenFrameEditor?: (() => void) | undefined;
@@ -79,8 +79,9 @@ export function CaptureSettingsCard({
       : null;
 
   const dirty = reviewMode !== capture.reviewMode || parsedCountdown !== capture.countdownSeconds;
-  const slotCount = activeFrame.slots.length;
-  const activeFrameSummary = `${activeFrame.name} (${slotCount} ${slotCount === 1 ? 'slot' : 'slots'})`;
+  const activeFrameSummary = activeFrame
+    ? `${activeFrame.name} (${activeFrame.slots.length} ${activeFrame.slots.length === 1 ? 'slot' : 'slots'})`
+    : 'No active frame configured';
 
   const handleSubmit = (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -118,6 +119,11 @@ export function CaptureSettingsCard({
           <strong className="capture-frame-row__value" data-testid="capture-active-frame">
             {activeFrameSummary}
           </strong>
+          {activeFrame === null ? (
+            <span className="field-description">
+              Import a frame in Frame Editor before starting guest sessions.
+            </span>
+          ) : null}
         </div>
         {onOpenFrameEditor ? (
           <Button

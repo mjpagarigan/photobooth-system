@@ -6,7 +6,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AdminHealth, AdminSettings, FrameLayout, GalleryItem } from '@grace-booth/shared';
+import type {
+  AdminHealth,
+  AdminSettings,
+  FrameLayout,
+  FrameSummary,
+  GalleryItem,
+} from '@grace-booth/shared';
 
 import { AdminSettings as AdminSettingsScreen } from '../../src/renderer/admin/AdminSettings';
 import { AdminShell } from '../../src/renderer/admin/AdminShell';
@@ -26,7 +32,8 @@ import { ReviewScreen } from '../../src/renderer/screens/ReviewScreen';
 import {
   ANNIVERSARY_FRAME_LAYOUT,
   DEFAULT_FRAME_LAYOUT,
-  LOCAL_FIXTURES,
+  FIXTURE_ALT_STRIP_FRAME_URL,
+  FIXTURE_STRIP_FRAME_URL,
   mockPhotoFor,
 } from '../../src/renderer/local-fixtures';
 import { recoveryVariantFor, safeGuestMessage } from '../../src/renderer/types';
@@ -37,18 +44,18 @@ const FRAME = {
   width: 1200,
   height: 3600,
   byteSize: 44_090,
-  mediaUrl: LOCAL_FIXTURES.matFrame,
+  mediaUrl: FIXTURE_STRIP_FRAME_URL,
   revision: 1,
   slots: DEFAULT_FRAME_LAYOUT,
-} satisfies AdminSettings['activeFrame'];
+} satisfies FrameSummary;
 
 const FRAME_2 = {
   ...FRAME,
   id: '00000000-0000-4000-8000-000000000002',
   name: 'CCF Alabang 42nd Anniversary',
-  mediaUrl: LOCAL_FIXTURES.annivFrame,
+  mediaUrl: FIXTURE_ALT_STRIP_FRAME_URL,
   slots: ANNIVERSARY_FRAME_LAYOUT,
-} satisfies AdminSettings['activeFrame'];
+} satisfies FrameSummary;
 
 const SETTINGS: AdminSettings = {
   googleFormsUrl: null,
@@ -1455,5 +1462,83 @@ describe('guest-safe state helpers', () => {
     expect(safeGuestMessage('Your photo is safe on this booth.', 'Safe fallback')).toBe(
       'Your photo is safe on this booth.',
     );
+  });
+});
+
+describe('empty frame library states', () => {
+  it('renders neutral setup copy and alert message on AttractScreen when shotCount is undefined', () => {
+    render(
+      <AttractScreen
+        cameraMessage="No photo frames are configured yet. Open Admin -> Frame Editor to add a frame."
+        canStart={false}
+        onOpenAdmin={() => undefined}
+        onStart={() => undefined}
+      />,
+    );
+    expect(screen.getByText('No frame configured yet.')).toBeVisible();
+    expect(screen.queryByText(/three photos/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /start photo session/i })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+    );
+    expect(screen.getByRole('button', { name: 'Admin' })).toBeEnabled();
+  });
+
+  it('disables confirmation and shows a message on ReviewScreen when no frames are available', () => {
+    render(
+      <ReviewScreen
+        canAccept
+        canRetake
+        captureUrls={['/a.jpg', '/b.jpg', '/c.jpg']}
+        frames={[]}
+        onAccept={() => undefined}
+        onRetake={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'No compatible frames are available for this session.',
+    );
+    expect(screen.getByRole('button', { name: /use these photos/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /all layouts/i })).not.toBeInTheDocument();
+  });
+
+  it('shows import error and status banners in FrameEditor even when the frame library is empty', () => {
+    render(
+      <FrameEditor
+        error="Only transparent PNG frames are supported."
+        frames={[]}
+        onAddFrame={() => undefined}
+        onDeleteFrame={() => undefined}
+        onMoveFrame={() => undefined}
+        onSave={() => undefined}
+        status="Frame deleted from the library."
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Only transparent PNG frames are supported.');
+    expect(screen.getByRole('status')).toHaveTextContent('Frame deleted from the library.');
+    expect(screen.getByText(/add a frame to begin configuring/i)).toBeVisible();
+  });
+
+  it('renders empty active frame copy safely in AdminSettings and CaptureSettingsCard', () => {
+    render(
+      <AdminSettingsScreen
+        health={HEALTH}
+        jobs={[]}
+        onChangePasscode={() => undefined}
+        onChooseLanCertificate={() => undefined}
+        onConnectCloud={() => undefined}
+        onRefresh={() => undefined}
+        onSaveSettings={() => undefined}
+        settings={{ ...SETTINGS, activeFrame: null, frames: [] }}
+      />,
+    );
+    expect(screen.getByText(/none configured/i)).toBeVisible();
+    expect(screen.getByText(/add a frame in frame editor/i)).toBeVisible();
+    expect(screen.getByTestId('capture-active-frame')).toHaveTextContent(
+      'No active frame configured',
+    );
+    expect(
+      screen.getByText(/import a frame in frame editor before starting guest sessions/i),
+    ).toBeVisible();
   });
 });

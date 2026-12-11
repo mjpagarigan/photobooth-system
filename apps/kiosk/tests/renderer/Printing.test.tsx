@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
-  AdminSettings,
+  FrameSummary,
   PrinterHealth,
   SessionPrintStatus as SessionPrintStatusData,
 } from '@grace-booth/shared';
@@ -15,7 +15,7 @@ import type {
 import { PrinterIndicator } from '../../src/renderer/components/Printing';
 import { SessionPrintStatus } from '../../src/renderer/components/SessionPrintStatus';
 import { describeSessionPrintStatus } from '../../src/renderer/components/session-print-presentation';
-import { DEFAULT_FRAME_LAYOUT, LOCAL_FIXTURES } from '../../src/renderer/local-fixtures';
+import { DEFAULT_FRAME_LAYOUT, FIXTURE_STRIP_FRAME_URL } from '../../src/renderer/local-fixtures';
 import { ReviewScreen } from '../../src/renderer/screens/ReviewScreen';
 
 const STRIP_FRAME = {
@@ -24,10 +24,10 @@ const STRIP_FRAME = {
   width: 1200,
   height: 3600,
   byteSize: 44_090,
-  mediaUrl: LOCAL_FIXTURES.matFrame,
+  mediaUrl: FIXTURE_STRIP_FRAME_URL,
   revision: 1,
   slots: DEFAULT_FRAME_LAYOUT,
-} satisfies AdminSettings['activeFrame'];
+} satisfies FrameSummary;
 
 const FOUR_R_FRAME = {
   ...STRIP_FRAME,

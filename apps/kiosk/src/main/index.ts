@@ -159,15 +159,7 @@ async function startApplication(): Promise<void> {
     },
   });
   const imageProcessor = new WorkerImageProcessor(new URL('./image-worker.js', import.meta.url));
-  const frameService = new FrameService(
-    repository,
-    vault,
-    {
-      option1: join(resourceRoot, 'frames', 'mat-frame.png'),
-      option2: join(resourceRoot, 'frames', 'anniv-frame.png'),
-    },
-    imageProcessor,
-  );
+  const frameService = new FrameService(repository, vault, imageProcessor);
   const cloudSessions = new CloudSessionStore(secrets);
   const cloudOptions = {
     url: config.cloud.url ?? initialSettings.supabaseUrl,
@@ -190,7 +182,7 @@ async function startApplication(): Promise<void> {
   const printerAdapter = config.e2e.enabled
     ? new MockPrinterAdapter({ outputDirectory: join(paths.root, 'e2e-prints') })
     : new WindowsSpoolerAdapter(join(resourceRoot, 'print', 'print-helper.ps1'));
-  if (printerAdapter instanceof MockPrinterAdapter) {
+  if (config.e2e.enabled && !app.isPackaged && printerAdapter instanceof MockPrinterAdapter) {
     let cachedSeedAssets: { captureBytes: Buffer; collageBytes: Buffer } | null = null;
     const ensureSeedAssets = async () => {
       if (cachedSeedAssets) return cachedSeedAssets;
@@ -208,8 +200,6 @@ async function startApplication(): Promise<void> {
       return cachedSeedAssets;
     };
 
-    // Test-only handles so Playwright can unplug the fake printer, run it out of paper, and add
-    // a landscape 4R Frame (every shipped Frame is 1:3). Never present in packaged builds.
     (globalThis as { __graceBoothE2e?: unknown }).__graceBoothE2e = {
       printer: printerAdapter,
       addLandscape4rFrame: async (): Promise<string> => {
@@ -227,7 +217,65 @@ async function startApplication(): Promise<void> {
           .composite([{ input: border }])
           .png()
           .toBuffer();
-        return (await frameService.importFrame('Landscape 4R', png)).id;
+        const frame = await frameService.importFrame('Landscape 4R', png);
+        workflowInstance?.refreshIdleSnapshot();
+        return frame.id;
+      },
+      seedTestFrames: async (): Promise<{
+        primaryId: string;
+        secondaryId: string;
+        singleShot4rId: string;
+      }> => {
+        const makeStripPng = async (stroke: string): Promise<Buffer> => {
+          const border = Buffer.from(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="3600"><rect x="24" y="24" width="1152" height="3552" fill="none" stroke="${stroke}" stroke-width="48"/></svg>`,
+          );
+          return sharp({
+            create: {
+              width: 1_200,
+              height: 3_600,
+              channels: 4,
+              background: { r: 0, g: 0, b: 0, alpha: 0 },
+            },
+          })
+            .composite([{ input: border }])
+            .png()
+            .toBuffer();
+        };
+        const [strip1Png, strip2Png, single4rPng] = await Promise.all([
+          makeStripPng('#0b3d91'),
+          makeStripPng('#8b5e34'),
+          sharp({
+            create: {
+              width: 3_600,
+              height: 2_400,
+              channels: 4,
+              background: { r: 0, g: 0, b: 0, alpha: 0 },
+            },
+          })
+            .png()
+            .toBuffer(),
+        ]);
+        const primary = await frameService.importFrame('Test Strip 1', strip1Png);
+        const secondary = await frameService.importFrame('Test Strip 2', strip2Png);
+        const singleShot4r = await frameService.importFrame('Single Shot 4R', single4rPng, [
+          {
+            slotIndex: 1,
+            zIndex: 0,
+            name: 'Photo 1',
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            cropMode: 'crop-to-fill',
+          },
+        ]);
+        workflowInstance?.refreshIdleSnapshot();
+        return {
+          primaryId: primary.id,
+          secondaryId: secondary.id,
+          singleShot4rId: singleShot4r.id,
+        };
       },
       seedCollageSession: async (createdAt: number): Promise<string> => {
         const assets = await ensureSeedAssets();

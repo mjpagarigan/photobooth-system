@@ -277,7 +277,7 @@ export const AdminSettingsSchema = z
     localRetentionDays: z.literal(60),
     cloudRetentionDays: z.literal(30),
     lan: LanSettingsSchema,
-    activeFrame: FrameSummarySchema,
+    activeFrame: FrameSummarySchema.nullable(),
     frames: z.array(FrameSummarySchema).optional(),
     cameraAdapter: z.enum(['mock', 'sony', 'webcam', 'internal_webcam', 'nikon']).default('webcam'),
     cameraDeviceId: z.string().nullable().default(null),

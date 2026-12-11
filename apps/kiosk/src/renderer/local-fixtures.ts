@@ -1,10 +1,7 @@
-import type { FrameLayout, FrameSummary } from '@grace-booth/shared';
+import type { FrameLayout } from '@grace-booth/shared';
 
 export const LOCAL_FIXTURES = {
   countdownAudio: '/audio/countdown.wav',
-  annivFrame: '/frames/anniv-frame.png',
-  defaultFrame: '/frames/mat-frame.png',
-  matFrame: '/frames/mat-frame.png',
   mockPhotos: ['/mock/photo-1.jpg', '/mock/photo-2.jpg', '/mock/photo-3.jpg', '/mock/photo-4.jpg'],
   shutterAudio: '/audio/shutter.wav',
   ministryIdleBackground: '/backgrounds/ministry-idle.jpg',
@@ -76,30 +73,53 @@ export const ANNIVERSARY_FRAME_LAYOUT = [
   },
 ] satisfies FrameLayout;
 
-export const DEFAULT_FRAME_PREVIEW: FrameSummary = {
-  id: '00000000-0000-4000-8000-0000000000d0',
-  name: 'Default frame',
-  width: 1_200,
-  height: 3_600,
-  byteSize: 44_090,
-  mediaUrl: LOCAL_FIXTURES.matFrame,
-  slots: DEFAULT_FRAME_LAYOUT,
-  revision: 0,
-};
+export function buildFixtureFrameOverlay(options: {
+  width: number;
+  height: number;
+  slots: FrameLayout;
+  background?: string;
+  accent?: string;
+  label?: string;
+}): string {
+  const { width, height, slots, background = '#f8f5ef', accent = '#0b3d91', label } = options;
+  const cutouts = slots
+    .map(
+      (slot) =>
+        `<rect x="${Math.round(slot.x * width)}" y="${Math.round(slot.y * height)}" width="${Math.round(slot.width * width)}" height="${Math.round(slot.height * height)}" fill="black"/>`,
+    )
+    .join('');
+  const border = Math.max(8, Math.round(Math.min(width, height) * 0.015));
+  const titleMarkup = label
+    ? `<text x="${Math.round(width / 2)}" y="${Math.round(height - border * 2)}" text-anchor="middle" fill="${accent}" font-family="system-ui, sans-serif" font-size="${Math.max(18, Math.round(Math.min(width, height) * 0.036))}" font-weight="700">${escapeXml(label)}</text>`
+    : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><mask id="m"><rect width="100%" height="100%" fill="white"/>${cutouts}</mask></defs><rect width="100%" height="100%" fill="${background}" mask="url(#m)"/><rect x="${border}" y="${border}" width="${width - border * 2}" height="${height - border * 2}" fill="none" stroke="${accent}" stroke-width="${Math.max(4, Math.round(border * 0.4))}"/>${titleMarkup}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
 
-export const ANNIVERSARY_FRAME_PREVIEW: FrameSummary = {
-  id: '00000000-0000-4000-8000-0000000000d1',
-  name: 'Anniversary frame',
-  width: 1_200,
-  height: 3_600,
-  byteSize: 44_090,
-  mediaUrl: LOCAL_FIXTURES.annivFrame,
+export const FIXTURE_STRIP_FRAME_URL = buildFixtureFrameOverlay({
+  width: 600,
+  height: 1_800,
+  slots: DEFAULT_FRAME_LAYOUT,
+  background: '#f8f5ef',
+  accent: '#0b3d91',
+  label: 'GRACE BOOTH',
+});
+
+export const FIXTURE_ALT_STRIP_FRAME_URL = buildFixtureFrameOverlay({
+  width: 600,
+  height: 1_800,
   slots: ANNIVERSARY_FRAME_LAYOUT,
-  revision: 0,
-};
+  background: '#fdf8ee',
+  accent: '#8b5e34',
+  label: 'KEEPSAKE STRIP',
+});
 
 export function mockPhotoFor(slotIndex: number): string {
   const photos = LOCAL_FIXTURES.mockPhotos;
   const normalized = Math.max(1, Math.trunc(slotIndex)) - 1;
   return photos[normalized % photos.length] ?? photos[0];
+}
+
+function escapeXml(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }

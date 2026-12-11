@@ -26,6 +26,7 @@ import type {
   LocalRepository,
   LocalSettings,
   NewAsset,
+  StoredFrame,
   StoredSession,
 } from '../database/repositories.js';
 import { AppError, toSafeError } from '../errors.js';
@@ -40,6 +41,8 @@ import type { PhotoVault } from '../storage/photo-vault.js';
 import { reduceSessionState, type SessionEvent } from './session-state-machine.js';
 
 const MAX_CAPTURE_BYTES = 50 * 1024 * 1024;
+const NO_FRAMES_MESSAGE =
+  'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.';
 
 export type BoothWorkflowOptions = {
   captureOverride?: CapturePolicyOverride | null;
@@ -102,13 +105,6 @@ export class BoothWorkflow {
   }
 
   async initialize(): Promise<void> {
-    await this.frameService.ensureDefaultFrames();
-    await (
-      this.frameService as Partial<Pick<FrameService, 'ensureMinistryFrames'>>
-    ).ensureMinistryFrames?.();
-    await (
-      this.frameService as Partial<Pick<FrameService, 'ensurePresetFrames'>>
-    ).ensurePresetFrames?.();
     const recovered = this.repository.getLatestIncompleteSession();
     this.activeSessionId = recovered?.id ?? null;
     try {
@@ -340,10 +336,7 @@ export class BoothWorkflow {
     const cameraPreviewEnabled = this.options.cameraPreviewEnabled ?? false;
     const session = this.activeSessionId ? this.repository.getSession(this.activeSessionId) : null;
     if (!session || session.state === 'attract')
-      return attractSnapshot(
-        cameraPreviewEnabled,
-        this.repository.getActiveFrame()?.slots.length ?? 3,
-      );
+      return attractSnapshot(cameraPreviewEnabled, this.repository.getActiveFrame());
     const assets = this.repository.listCurrentAssets(session.id);
     const captures = assets
       .filter((asset) => asset.kind === 'capture')
@@ -422,12 +415,15 @@ export class BoothWorkflow {
     }
     const settings = this.repository.getSettings();
     const activeFrame = this.repository.getActiveFrame();
+    if (!activeFrame) {
+      throw new AppError('frame_missing', NO_FRAMES_MESSAGE);
+    }
     const capturePolicy = resolveSessionCapturePolicy(settings, this.options.captureOverride);
     const session = this.repository.createSession(
       randomUUID(),
       this.now(),
-      activeFrame?.id ?? null,
-      activeFrame?.slots.length ?? 3,
+      activeFrame.id,
+      activeFrame.slots.length,
       capturePolicy,
     );
     if (reduceSessionState('attract', 'start') !== session.state) {
@@ -540,7 +536,7 @@ export class BoothWorkflow {
     return dualActive
       ? attractSnapshot(
           this.options.cameraPreviewEnabled ?? false,
-          this.repository.getActiveFrame()?.slots.length ?? 3,
+          this.repository.getActiveFrame(),
         )
       : this.getSnapshot();
   }
@@ -580,7 +576,7 @@ export class BoothWorkflow {
     this.emit();
     return attractSnapshot(
       this.options.cameraPreviewEnabled ?? false,
-      this.repository.getActiveFrame()?.slots.length ?? 3,
+      this.repository.getActiveFrame(),
     );
   }
 
@@ -1057,20 +1053,24 @@ function resolveCountdownDurationMs(
   return override?.countdownMs ?? session.captureCountdownSeconds * 1_000;
 }
 
-function attractSnapshot(cameraPreviewEnabled: boolean, requiredShotCount = 3): BoothSnapshot {
+function attractSnapshot(
+  cameraPreviewEnabled: boolean,
+  activeFrame: StoredFrame | null,
+): BoothSnapshot {
+  const hasFrame = activeFrame !== null;
   return {
     screen: 'attract',
     state: null,
     sessionId: null,
     shotNumber: null,
     captureCount: 0,
-    requiredShotCount,
+    ...(hasFrame ? { requiredShotCount: activeFrame.slots.length } : {}),
     countdownEndsAt: null,
     countdownTotalSeconds: null,
     cameraPreviewEnabled,
     media: { captureUrls: [], collageUrl: null, qrImageUrl: null },
     controls: {
-      canStart: true,
+      canStart: hasFrame,
       canAcceptShot: false,
       canRetakeShot: false,
       canRetakeAll: false,
@@ -1080,7 +1080,7 @@ function attractSnapshot(cameraPreviewEnabled: boolean, requiredShotCount = 3): 
       canFinish: false,
     },
     errorCode: null,
-    message: null,
+    message: hasFrame ? null : NO_FRAMES_MESSAGE,
     printStatus: null,
   };
 }

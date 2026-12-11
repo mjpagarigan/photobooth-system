@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
+import { FrameLayoutSchema, type FrameLayout } from '@grace-booth/shared';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -14,18 +15,80 @@ import {
   PRODUCTION_STRIP_EXPORT,
   PRODUCTION_STRIP_JPEG_OPTIONS,
 } from '../../src/main/image/strip-export-config.js';
-import { DEFAULT_FRAME_SLOTS, NO_FRAME_4R_SLOTS } from '../../src/main/frame/frame-service.js';
+
+const STRIP_TEST_SLOTS: FrameLayout = FrameLayoutSchema.parse([
+  {
+    slotIndex: 1,
+    zIndex: 0,
+    name: 'Photo 1',
+    x: 0.071667,
+    y: 0.236667,
+    width: 0.85,
+    height: 0.162778,
+    cropMode: 'crop-to-fill',
+  },
+  {
+    slotIndex: 2,
+    zIndex: 1,
+    name: 'Photo 2',
+    x: 0.068333,
+    y: 0.445,
+    width: 0.85,
+    height: 0.162778,
+    cropMode: 'crop-to-fill',
+  },
+  {
+    slotIndex: 3,
+    zIndex: 2,
+    name: 'Photo 3',
+    x: 0.071667,
+    y: 0.653333,
+    width: 0.85,
+    height: 0.162778,
+    cropMode: 'crop-to-fill',
+  },
+]);
+
+const FULL_BLEED_4R_SLOTS: FrameLayout = FrameLayoutSchema.parse([
+  {
+    slotIndex: 1,
+    zIndex: 0,
+    name: 'Photo 1',
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+    cropMode: 'crop-to-fill',
+  },
+]);
 
 let fixturePhotos: [Buffer, Buffer, Buffer];
 let fixtureFrame: Buffer;
 let pipelineSource: string;
+
+async function buildSyntheticStripFrame(
+  width: number,
+  height: number,
+  slots: FrameLayout,
+): Promise<Buffer> {
+  const cutouts = slots
+    .map(
+      (slot) =>
+        `<rect x="${Math.round(slot.x * width)}" y="${Math.round(slot.y * height)}" width="${Math.round(slot.width * width)}" height="${Math.round(slot.height * height)}" fill="black"/>`,
+    )
+    .join('');
+  const svg = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><mask id="m"><rect width="100%" height="100%" fill="white"/>${cutouts}</mask></defs><rect width="100%" height="100%" fill="#f4efe6" mask="url(#m)"/></svg>`,
+  );
+  return sharp(svg).png().toBuffer();
+}
 
 beforeAll(async () => {
   const root = fileURLToPath(new URL('../../resources/', import.meta.url));
   fixturePhotos = (await Promise.all(
     [1, 2, 3].map((index) => readFile(`${root}mock/photo-${index}.jpg`)),
   )) as [Buffer, Buffer, Buffer];
-  fixtureFrame = await readFile(`${root}frames/mat-frame.png`);
+  fixtureFrame = await buildSyntheticStripFrame(1_200, 3_600, STRIP_TEST_SLOTS);
   pipelineSource = await readFile(
     fileURLToPath(new URL('../../src/main/image/image-pipeline.ts', import.meta.url)),
     'utf8',
@@ -40,7 +103,7 @@ describe('deterministic Sharp collage pipeline', () => {
     const input = {
       captures: fixturePhotos,
       framePng: fixtureFrame,
-      slots: DEFAULT_FRAME_SLOTS,
+      slots: STRIP_TEST_SLOTS,
     } as const;
     const [golden, repeat] = await Promise.all([pipeline.process(input), pipeline.process(input)]);
     const goldenPixels = await sharp(golden.bytes).removeAlpha().raw().toBuffer();
@@ -77,10 +140,10 @@ describe('deterministic Sharp collage pipeline', () => {
     const result = await new ImagePipeline(new CenterCropStrategy()).process({
       captures,
       framePng: fixtureFrame,
-      slots: DEFAULT_FRAME_SLOTS,
+      slots: STRIP_TEST_SLOTS,
     });
 
-    for (const slot of DEFAULT_FRAME_SLOTS) {
+    for (const slot of STRIP_TEST_SLOTS) {
       const expected = colors[slot.slotIndex - 1];
       if (!expected) throw new Error('missing expected colour');
       const centerX = Math.round((slot.x + slot.width / 2) * result.width);
@@ -120,13 +183,13 @@ describe('deterministic Sharp collage pipeline', () => {
       ),
     )) as [Buffer, Buffer, Buffer];
     const frame = await transparentPng(300, 900);
-    const slots = [...DEFAULT_FRAME_SLOTS].reverse();
+    const slots = [...STRIP_TEST_SLOTS].reverse();
     const result = await new ImagePipeline(new CenterCropStrategy()).process({
       captures,
       framePng: frame,
       slots,
     });
-    const slot1 = DEFAULT_FRAME_SLOTS[0]!;
+    const slot1 = STRIP_TEST_SLOTS[0]!;
     const topSlot = await pixelAt(
       result.bytes,
       Math.round(result.width * (slot1.x + slot1.width / 2)),
@@ -144,7 +207,7 @@ describe('deterministic Sharp collage pipeline', () => {
       .jpeg({ quality: 100 })
       .toBuffer();
     const frame = await transparentPng(300, 900);
-    const fitSlots = DEFAULT_FRAME_SLOTS.map((slot) =>
+    const fitSlots = STRIP_TEST_SLOTS.map((slot) =>
       slot.slotIndex === 1 ? { ...slot, cropMode: 'fit' as const } : slot,
     );
     const result = await new ImagePipeline(new CenterCropStrategy()).process({
@@ -152,7 +215,7 @@ describe('deterministic Sharp collage pipeline', () => {
       framePng: frame,
       slots: fitSlots,
     });
-    const slot1 = DEFAULT_FRAME_SLOTS[0]!;
+    const slot1 = STRIP_TEST_SLOTS[0]!;
     const letterbox = await pixelAt(
       result.bytes,
       Math.round(result.width * (slot1.x + slot1.width / 2)),
@@ -178,7 +241,7 @@ describe('deterministic Sharp collage pipeline', () => {
     const input = {
       captures: [oriented, oriented, oriented],
       framePng: frame,
-      slots: DEFAULT_FRAME_SLOTS,
+      slots: STRIP_TEST_SLOTS,
     } as const;
     const [fallbackResult, centerResult] = await Promise.all([
       fallback.process(input),
@@ -193,7 +256,7 @@ describe('deterministic Sharp collage pipeline', () => {
       pipeline.process({
         captures: [Buffer.from('bad'), ...fixturePhotos.slice(1)] as [Buffer, Buffer, Buffer],
         framePng: fixtureFrame,
-        slots: DEFAULT_FRAME_SLOTS,
+        slots: STRIP_TEST_SLOTS,
       }),
     ).rejects.toThrow(/signature/i);
     const opaque = await sharp({
@@ -210,7 +273,7 @@ describe('deterministic Sharp collage pipeline', () => {
       pipeline.process({
         captures: fixturePhotos,
         framePng: opaque,
-        slots: DEFAULT_FRAME_SLOTS,
+        slots: STRIP_TEST_SLOTS,
       }),
     ).rejects.toThrow(/transparent/i);
   });
@@ -221,7 +284,7 @@ describe('deterministic Sharp collage pipeline', () => {
       pipeline.process({
         captures: fixturePhotos.slice(0, 2),
         framePng: fixtureFrame,
-        slots: DEFAULT_FRAME_SLOTS,
+        slots: STRIP_TEST_SLOTS,
       }),
     ).rejects.toThrow(/exactly 3/i);
 
@@ -229,7 +292,7 @@ describe('deterministic Sharp collage pipeline', () => {
     const result = await pipeline.process({
       captures: fixturePhotos,
       framePng: nearAspect,
-      slots: DEFAULT_FRAME_SLOTS,
+      slots: STRIP_TEST_SLOTS,
     });
     expect(result.width).toBe(1_200);
     expect(result.height).toBe(3_599);
@@ -298,7 +361,7 @@ describe('deterministic Sharp collage pipeline', () => {
     const result = await new ImagePipeline(new CenterCropStrategy()).process({
       captures: [solidPhoto],
       framePng: emptyFramePng,
-      slots: NO_FRAME_4R_SLOTS,
+      slots: FULL_BLEED_4R_SLOTS,
       frameAspectRatio: 3_600 / 2_400,
     });
 

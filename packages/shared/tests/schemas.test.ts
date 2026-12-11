@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AdminSettingsSchema,
   BoothControlsSchema,
   CaptureSettingsSchema,
   ConfirmUploadResponseSchema,
@@ -422,5 +423,25 @@ describe('shared boundary schemas', () => {
         expectedRevision: 0,
       }),
     ).toThrow();
+  });
+
+  it('accepts an empty frame library with activeFrame set to null in AdminSettingsSchema', () => {
+    const parsed = AdminSettingsSchema.parse({
+      googleFormsUrl: null,
+      localRetentionDays: 60,
+      cloudRetentionDays: 30,
+      lan: {
+        enabled: false,
+        bindHost: '127.0.0.1',
+        port: 4310,
+        tlsConfigured: false,
+        certificateFingerprint: null,
+      },
+      activeFrame: null,
+      frames: [],
+      revision: 0,
+    });
+    expect(parsed.activeFrame).toBeNull();
+    expect(parsed.frames).toEqual([]);
   });
 });

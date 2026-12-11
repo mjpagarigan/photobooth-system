@@ -154,9 +154,7 @@ export async function startLocalAdminListener(
         request.headers['x-csrf-token'],
       );
       const settings = dependencies.repository.getSettings();
-      const frame =
-        dependencies.repository.getActiveFrame() ??
-        (await dependencies.frames.ensureDefaultFrame());
+      const frame = dependencies.repository.getActiveFrame();
       return {
         ok: true,
         settings: {
@@ -171,7 +169,7 @@ export async function startLocalAdminListener(
             tlsConfigured: settings.lanTlsSecretRef !== null,
             certificateFingerprint: settings.lanCertificateFingerprint,
           },
-          activeFrame: dependencies.frames.toSummary(frame),
+          activeFrame: frame ? dependencies.frames.toSummary(frame) : null,
           revision: settings.revision,
         },
         uploadJobs: dependencies.repository.listUploadJobs(50).map(toUploadJobSummary),
@@ -349,7 +347,7 @@ const states=keys.map((key)=>(health[key]&&health[key].state)||'unavailable');co
 const verdict=document.querySelector('#verdict');verdict.textContent=attention===0?'All systems working':attention+(attention===1?' system needs':' systems need')+' attention';verdict.className='verdict '+(attention===0?'good':'warn');
 document.querySelector('#health').replaceChildren(...keys.map((key)=>row(label(key),(health[key]&&health[key].message)||'Not reported',(health[key]&&health[key].state)||'unavailable')));
 const jobs=value.uploadJobs||[];document.querySelector('#uploads').replaceChildren(...(jobs.length?jobs.slice(0,10).map((job)=>row('Session '+String(job.sessionId).slice(0,8),job.lastErrorMessage||('Attempt '+job.attemptCount),job.state)):[row('Upload queue','Nothing waiting','healthy')]));
-const s=value.settings||{};const lan=s.lan||{};document.querySelector('#facts').replaceChildren(fact('Frame',(s.activeFrame&&s.activeFrame.name)||'Default'),fact('Retention','Photos '+s.localRetentionDays+' days, links '+s.cloudRetentionDays+' days'),fact('LAN admin',lan.enabled?lan.bindHost+':'+lan.port:'Off'),fact('Revision',String(s.revision)))}
+const s=value.settings||{};const lan=s.lan||{};document.querySelector('#facts').replaceChildren(fact('Frame',(s.activeFrame&&s.activeFrame.name)||'None configured'),fact('Retention','Photos '+s.localRetentionDays+' days, links '+s.cloudRetentionDays+' days'),fact('LAN admin',lan.enabled?lan.bindHost+':'+lan.port:'Off'),fact('Revision',String(s.revision)))}
 document.querySelector('#loginForm').addEventListener('submit',async(event)=>{event.preventDefault();try{const value=await api('/api/login',{method:'POST',body:JSON.stringify({passcode:document.querySelector('#passcode').value})});csrf=value.csrfToken;login.hidden=true;dash.hidden=false;logout.hidden=false;msg.textContent='';await refresh()}catch(error){msg.textContent=error.message}});
 document.querySelector('#refreshButton').addEventListener('click',()=>refresh().catch((error)=>{msg.textContent=error.message}));
 logout.addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST',body:'{}'});csrf='';dash.hidden=true;login.hidden=false;logout.hidden=true}catch(error){msg.textContent=error.message}});`;

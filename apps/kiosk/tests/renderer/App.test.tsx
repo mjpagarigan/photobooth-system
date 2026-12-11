@@ -13,6 +13,7 @@ import type {
   CameraAdapterKind,
   CameraPreviewFrameEvent,
   CameraResolution,
+  FrameSummary,
   GalleryItem,
   GraceBoothBridge,
   RpcResult,
@@ -21,7 +22,7 @@ import type {
 
 import { App } from '../../src/renderer/App';
 import { computeDisplayedCountdownSeconds } from '../../src/renderer/capture-helpers';
-import { DEFAULT_FRAME_LAYOUT, LOCAL_FIXTURES } from '../../src/renderer/local-fixtures';
+import { DEFAULT_FRAME_LAYOUT, FIXTURE_STRIP_FRAME_URL } from '../../src/renderer/local-fixtures';
 
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const FRAME_ID = '22222222-2222-4222-8222-222222222222';
@@ -36,16 +37,16 @@ const FRAME = {
   width: 1200,
   height: 3600,
   byteSize: 44_090,
-  mediaUrl: LOCAL_FIXTURES.matFrame,
+  mediaUrl: FIXTURE_STRIP_FRAME_URL,
   revision: 1,
   slots: DEFAULT_FRAME_LAYOUT,
-} satisfies AdminSettings['activeFrame'];
+} satisfies FrameSummary;
 
 const FRAME_2 = {
   ...FRAME,
   id: '00000000-0000-4000-8000-000000000002',
   name: 'CCF Alabang 42nd Anniversary',
-} satisfies AdminSettings['activeFrame'];
+} satisfies FrameSummary;
 
 const SETTINGS: AdminSettings = {
   googleFormsUrl: null,
@@ -1856,5 +1857,41 @@ describe('countdown calculation and per-shot review flow', () => {
     expect(recoveryPrintStatus).toHaveAttribute('data-print-phase', 'completed');
     expect(recoveryPrintStatus).not.toHaveAttribute('role');
     expect(recoveryPrintStatus).toHaveTextContent('Print finished');
+  });
+
+  it('handles an empty frame library across Attract, Frame Editor, and Admin Settings', async () => {
+    const emptySnapshot: BoothSnapshot = {
+      ...ATTRACT,
+      controls: { ...ATTRACT.controls, canStart: false },
+      message: 'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+    };
+    const harness = createBridge(emptySnapshot);
+    harness.getAuthStatusMock.mockResolvedValue(
+      ok({ configured: true, authenticated: true, expiresAt: Date.now() + 60_000 }),
+    );
+    harness.bridge.admin.getSettings = vi
+      .fn()
+      .mockResolvedValue(ok({ ...SETTINGS, activeFrame: null, frames: [] }));
+    window.graceBooth = harness.bridge;
+    const user = userEvent.setup();
+
+    render(<App />);
+    await screen.findByTestId('attract-screen');
+    expect(screen.getByRole('button', { name: /start photo session/i })).toBeDisabled();
+    expect(screen.getByText('No frame configured yet.')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Admin' }));
+    await screen.findByTestId('frame-editor');
+    expect(screen.getByText(/add a frame to begin configuring/i)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: /settings & health/i }));
+    await screen.findByTestId('admin-settings');
+    expect(screen.getByText(/none configured/i)).toBeVisible();
+    expect(screen.getByTestId('capture-active-frame')).toHaveTextContent(
+      'No active frame configured',
+    );
   });
 });

@@ -10,7 +10,13 @@ import type {
 } from '@grace-booth/shared';
 
 import type { AdminView } from './types';
-import { ANNIVERSARY_FRAME_LAYOUT, DEFAULT_FRAME_LAYOUT, LOCAL_FIXTURES } from './local-fixtures';
+import {
+  ANNIVERSARY_FRAME_LAYOUT,
+  buildFixtureFrameOverlay,
+  DEFAULT_FRAME_LAYOUT,
+  FIXTURE_ALT_STRIP_FRAME_URL,
+  FIXTURE_STRIP_FRAME_URL,
+} from './local-fixtures';
 
 export type VisualSeedPayload = {
   adminView: AdminView | null;
@@ -117,13 +123,22 @@ const FOUR_SLOT_FRAME_LAYOUT: FrameSummary['slots'] = [
   },
 ];
 
+const FOUR_SLOT_FALLBACK_URL = buildFixtureFrameOverlay({
+  width: 900,
+  height: 600,
+  slots: FOUR_SLOT_FRAME_LAYOUT,
+  background: '#f8f5ef',
+  accent: '#1d1d1f',
+  label: 'FOUR-SLOT KEEPSAKE',
+});
+
 const FOUR_SLOT_FRAME: FrameSummary = {
   id: '00000000-0000-4000-8000-000000000004',
   name: '4R Four-Slot Keepsake',
   width: 1800,
   height: 1200,
   byteSize: 44_090,
-  mediaUrl: LOCAL_FIXTURES.matFrame,
+  mediaUrl: FOUR_SLOT_FALLBACK_URL,
   revision: 1,
   slots: FOUR_SLOT_FRAME_LAYOUT,
 };
@@ -134,7 +149,7 @@ const DEFAULT_FRAME: FrameSummary = {
   width: 1200,
   height: 3600,
   byteSize: 44_090,
-  mediaUrl: LOCAL_FIXTURES.matFrame,
+  mediaUrl: FIXTURE_STRIP_FRAME_URL,
   revision: 3,
   slots: DEFAULT_FRAME_LAYOUT,
 };
@@ -143,7 +158,7 @@ const DEFAULT_FRAME_2: FrameSummary = {
   ...DEFAULT_FRAME,
   id: '00000000-0000-4000-8000-000000000002',
   name: 'CCF Alabang 42nd Anniversary',
-  mediaUrl: LOCAL_FIXTURES.annivFrame,
+  mediaUrl: FIXTURE_ALT_STRIP_FRAME_URL,
   slots: ANNIVERSARY_FRAME_LAYOUT,
 };
 
@@ -219,6 +234,7 @@ const BASE_SNAPSHOT: BoothSnapshot = {
   sessionId: null,
   shotNumber: null,
   captureCount: 0,
+  requiredShotCount: 3,
   countdownEndsAt: null,
   cameraPreviewEnabled: false,
   media: { captureUrls: [], collageUrl: null, qrImageUrl: null },
@@ -330,7 +346,7 @@ async function buildReadyCollage(): Promise<string> {
 
 function buildFourSlotFrameOverlay(): string {
   if (typeof document === 'undefined') {
-    return LOCAL_FIXTURES.matFrame;
+    return FOUR_SLOT_FALLBACK_URL;
   }
   const width = 900;
   const height = 600;
@@ -339,7 +355,7 @@ function buildFourSlotFrameOverlay(): string {
   canvas.height = height;
   const context = canvas.getContext('2d');
   if (!context) {
-    return LOCAL_FIXTURES.matFrame;
+    return FOUR_SLOT_FALLBACK_URL;
   }
 
   context.fillStyle = '#f8f5ef';

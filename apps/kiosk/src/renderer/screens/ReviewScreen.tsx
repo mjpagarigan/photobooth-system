@@ -1,5 +1,5 @@
 import { CheckCircle, Printer, SquaresFour, Switch, Warning } from '@grace-booth/ui';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import type { FrameSummary, PrinterHealth, SessionPrintRequest } from '@grace-booth/shared';
 import { isPrintableFrameSize } from '@grace-booth/shared';
@@ -18,7 +18,6 @@ import {
 import { Photostrip } from '../components/Photostrip';
 import { CopyStepper } from '../components/Printing';
 import { isPrinterReady } from '../hooks/usePrinterHealth';
-import { DEFAULT_FRAME_PREVIEW } from '../local-fixtures';
 
 type ReviewScreenProps = {
   activeFrameId?: string | null | undefined;
@@ -48,8 +47,7 @@ export function ReviewScreen({
   const [printOn, setPrintOn] = useState(false);
   const [copies, setCopies] = useState(1);
   const [printerWarningOpen, setPrinterWarningOpen] = useState(false);
-  const fallbackFrames = useMemo(() => [DEFAULT_FRAME_PREVIEW], []);
-  const options = frames && frames.length > 0 ? frames : fallbackFrames;
+  const options = frames ?? [];
   const [selectedRawId, setSelectedRawId] = useState<string | null>(null);
   const defaultId =
     activeFrameId && options.some((option) => option.id === activeFrameId)
@@ -164,44 +162,52 @@ export function ReviewScreen({
           <div className="review-layouts">
             <div className="review-layouts__header">
               <p className="review-layouts__label">Layout</p>
-              <button
-                type="button"
-                className="review-layouts__all"
-                onClick={() => setLayoutsModalOpen(true)}
-              >
-                All layouts ({options.length})
-              </button>
-            </div>
-            <div className="review-options" role="radiogroup" aria-label="Collage options">
-              {options.map((option, index) => (
-                <div
-                  className={`review-option-card ${option.width >= option.height ? 'is-landscape' : 'is-portrait'}${
-                    selectedId === option.id ? ' is-selected' : ''
-                  }`}
-                  role="radio"
-                  aria-checked={selectedId === option.id}
-                  tabIndex={selectedId === option.id ? 0 : -1}
-                  key={option.id}
-                  onClick={() => setSelectedRawId(option.id)}
-                  onKeyDown={(e) => handleKeyDown(e, option)}
-                  data-testid={`collage-option-${index + 1}`}
-                  data-collage-option={option.id}
-                  aria-label={`Collage Option ${index + 1}: ${option.name}`}
+              {options.length > 0 ? (
+                <button
+                  type="button"
+                  className="review-layouts__all"
+                  onClick={() => setLayoutsModalOpen(true)}
                 >
-                  <span className="review-option-preview">
-                    <Photostrip
-                      captureUrls={captureUrls}
-                      frame={option}
-                      label={`Preview in Collage Option ${index + 1}`}
-                      variant="preview"
-                    />
-                  </span>
-                  <span className="review-option-title" title={option.name}>
-                    {option.name}
-                  </span>
-                </div>
-              ))}
+                  All layouts ({options.length})
+                </button>
+              ) : null}
             </div>
+            {options.length > 0 ? (
+              <div className="review-options" role="radiogroup" aria-label="Collage options">
+                {options.map((option, index) => (
+                  <div
+                    className={`review-option-card ${option.width >= option.height ? 'is-landscape' : 'is-portrait'}${
+                      selectedId === option.id ? ' is-selected' : ''
+                    }`}
+                    role="radio"
+                    aria-checked={selectedId === option.id}
+                    tabIndex={selectedId === option.id ? 0 : -1}
+                    key={option.id}
+                    onClick={() => setSelectedRawId(option.id)}
+                    onKeyDown={(e) => handleKeyDown(e, option)}
+                    data-testid={`collage-option-${index + 1}`}
+                    data-collage-option={option.id}
+                    aria-label={`Collage Option ${index + 1}: ${option.name}`}
+                  >
+                    <span className="review-option-preview">
+                      <Photostrip
+                        captureUrls={captureUrls}
+                        frame={option}
+                        label={`Preview in Collage Option ${index + 1}`}
+                        variant="preview"
+                      />
+                    </span>
+                    <span className="review-option-title" title={option.name}>
+                      {option.name}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="review-copy" role="alert">
+                No compatible frames are available for this session.
+              </p>
+            )}
           </div>
 
           {printable ? (
@@ -267,7 +273,7 @@ export function ReviewScreen({
             <Button
               className="button--review-accept"
               aria-label="Use these photos"
-              disabled={!canAccept}
+              disabled={!canAccept || selectedOption === undefined}
               loading={busy}
               onClick={() => accept(false)}
             >

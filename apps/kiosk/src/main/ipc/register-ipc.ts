@@ -412,11 +412,11 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     dependencies.adminSessions.clear();
     return {};
   });
-  register('admin:get-settings', async (event) => {
+  register('admin:get-settings', (event) => {
     requireAdmin(event);
     return adminSettings(dependencies.repository, dependencies.frameService);
   });
-  register('admin:save-settings', async (event, input) => {
+  register('admin:save-settings', (event, input) => {
     requireAdmin(event);
     if (input.lanEnabled) {
       assertPrivateIpv4(input.lanBindHost);
@@ -431,7 +431,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     dependencies.onNetworkSettingsChanged();
     return adminSettings(dependencies.repository, dependencies.frameService);
   });
-  register('admin:save-capture-settings', async (event, input) => {
+  register('admin:save-capture-settings', (event, input) => {
     requireAdmin(event);
     dependencies.repository.setCaptureSettings(input);
     dependencies.workflow.refreshIdleSnapshot();
@@ -472,6 +472,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
       bytes,
       createStarterSlots(input.shotCount, inspected.width, inspected.height),
     );
+    dependencies.workflow.refreshIdleSnapshot();
     return dependencies.frameService.toSummary(frame);
   });
   register('admin:replace-frame-image', async (event, input) => {
@@ -618,19 +619,10 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
   };
 }
 
-async function adminSettings(
-  repository: LocalRepository,
-  frames: FrameService,
-): Promise<AdminSettings> {
+function adminSettings(repository: LocalRepository, frames: FrameService): AdminSettings {
   const settings = repository.getSettings();
-  await frames.ensureDefaultFrames();
-  await frames.ensureMinistryFrames();
-  await frames.ensurePresetFrames();
   const library = frames.getFrameSummaries();
-  const activeFrame = library.find((frame) => frame.id === settings.activeFrameId) ?? library[0];
-  if (!activeFrame) {
-    throw new AppError('frame_missing', 'No photo frames are configured for this booth.');
-  }
+  const activeFrame = library.find((frame) => frame.id === settings.activeFrameId) ?? library[0] ?? null;
   return {
     googleFormsUrl: settings.googleFormsUrl,
     recruitmentButtonText: settings.recruitmentButtonText,

@@ -23,7 +23,7 @@ type AttractScreenProps = {
   onOpenCameras?: () => void;
   onOpenRecent?: () => void;
   onStart: () => void;
-  shotCount?: number;
+  shotCount?: number | undefined;
 };
 
 export function AttractScreen({
@@ -34,7 +34,7 @@ export function AttractScreen({
   onOpenCameras,
   onOpenRecent,
   onStart,
-  shotCount = 3,
+  shotCount,
 }: AttractScreenProps) {
   const startButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -44,8 +44,12 @@ export function AttractScreen({
     if (active === null || active === document.body) startButtonRef.current?.focus();
   }, [busy, canStart]);
 
-  const shotWord = SHOT_WORDS[shotCount] ?? String(shotCount);
-  const stripSlotCount = shotCount === 3 ? 3 : Math.min(4, Math.max(1, Math.trunc(shotCount)));
+  const shotWord =
+    shotCount !== undefined ? (SHOT_WORDS[shotCount] ?? String(shotCount)) : null;
+  const stripSlotCount =
+    shotCount === undefined || shotCount === 3
+      ? 3
+      : Math.min(4, Math.max(1, Math.trunc(shotCount)));
 
   return (
     <main className="screen screen--attract" data-testid="attract-screen">
@@ -93,7 +97,9 @@ export function AttractScreen({
         <p className="attract-hero__eyebrow">M.A.T. Photobooth</p>
         <h1 id="attract-title">Hello, smile.</h1>
         <p className="attract-hero__lead">
-          {shotWord} {shotCount === 1 ? 'photo' : 'photos'}. One keepsake.
+          {shotCount !== undefined && shotWord !== null
+            ? `${shotWord} ${shotCount === 1 ? 'photo' : 'photos'}. One keepsake.`
+            : 'No frame configured yet.'}
         </p>
         <p className="attract-hero__sub">On your phone in seconds</p>
 

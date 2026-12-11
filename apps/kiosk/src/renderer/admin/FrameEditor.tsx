@@ -45,7 +45,7 @@ import {
   ToolbarSeparator,
 } from '@grace-booth/ui';
 
-import { LOCAL_FIXTURES, mockPhotoFor } from '../local-fixtures';
+import { mockPhotoFor } from '../local-fixtures';
 import { fitFrameWithin } from './frame-editor-layout';
 
 type FrameEditorProps = {
@@ -333,6 +333,16 @@ export function FrameEditor({
           </ToolbarGroup>
         </Toolbar>
       </header>
+      {status ? (
+        <p className="form-success" role="status">
+          {status}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
       <div className="frame-editor__workspace frame-editor__workspace--library">
         <aside className="frame-library" aria-label="Frame library" data-testid="frame-library">
           {frames.map((item, index) => (
@@ -470,7 +480,7 @@ export function FrameEditor({
                   })}
                   <img
                     className="frame-stage__overlay"
-                    src={selectedFrame.mediaUrl || LOCAL_FIXTURES.defaultFrame}
+                    src={selectedFrame.mediaUrl}
                     alt="Current transparent frame overlay"
                     draggable="false"
                   />
@@ -511,16 +521,6 @@ export function FrameEditor({
               >
                 {selectedFrame.active ? 'Active for new sessions' : 'Use for new sessions'}
               </Button>
-              {status ? (
-                <p className="form-success" role="status">
-                  {status}
-                </p>
-              ) : null}
-              {error ? (
-                <p className="form-error" role="alert">
-                  {error}
-                </p>
-              ) : null}
               <div className="slot-inspector__heading">
                 <span>Selected slot</span>
                 <h2>{selectedSlot?.name ?? 'Photo slot'}</h2>

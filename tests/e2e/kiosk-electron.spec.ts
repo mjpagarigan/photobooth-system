@@ -13,6 +13,46 @@ type RunningKiosk = { app: ElectronApplication; page: Page };
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
+test('fresh install starts with zero pre-configured frames and enables Start after adding one', async () => {
+  const userData = await createUserDataDirectory();
+  let kiosk: RunningKiosk | null = null;
+  try {
+    kiosk = await launchKiosk(userData);
+    const { page, app } = kiosk;
+    await bootstrap(page);
+
+    const startButton = page.getByRole('button', { name: 'Start photo session' });
+    await expect(startButton).toBeDisabled();
+    await expect(page.getByText('No frame configured yet.')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText(
+      'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+    );
+
+    await unlockAdmin(page);
+    await expect(page.getByTestId('frame-editor')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-testid^="frame-item-"]')).toHaveCount(0);
+    await expect(
+      page.getByText('Add a frame to begin configuring the photo library.'),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Settings & health' }).click();
+    await expect(page.getByTestId('admin-settings')).toBeVisible();
+    await expect(page.getByText(/None configured/)).toBeVisible();
+    await expect(page.getByTestId('capture-active-frame')).toHaveText('No active frame configured');
+
+    await page.getByRole('button', { name: 'Back to booth' }).click();
+    await expect(page.getByTestId('attract-screen')).toBeVisible({ timeout: 10_000 });
+    await expect(startButton).toBeDisabled();
+
+    await seedTestFrames(app);
+    await expect(startButton).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByText('Three photos. One keepsake.')).toBeVisible();
+  } finally {
+    await closeKiosk(kiosk?.app);
+    await removeUserDataDirectory(userData);
+  }
+});
+
 test('camera zoom crops the captured photo while preserving its aspect ratio', async () => {
   const userData = await createUserDataDirectory();
   let kiosk: RunningKiosk | null = null;
@@ -20,6 +60,7 @@ test('camera zoom crops the captured photo while preserving its aspect ratio', a
     kiosk = await launchKiosk(userData, { GRACE_BOOTH_E2E_COUNTDOWN_MS: 2_000 });
     const { page } = kiosk;
     await bootstrap(page);
+    await seedTestFrames(kiosk.app);
 
     await page.evaluate(() => {
       const surface = document.createElement('canvas');
@@ -103,6 +144,7 @@ test('guest happy path, repeated retakes, final restoration, and Done reset', as
   try {
     kiosk = await launchKiosk(userData, { GRACE_BOOTH_E2E_CONFIRM_DELAY_MS: 500 });
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await startAndWaitForReview(kiosk.page);
 
     for (let retake = 0; retake < 2; retake += 1) {
@@ -141,12 +183,13 @@ test('guest happy path, repeated retakes, final restoration, and Done reset', as
   }
 });
 
-test('the Anniversary selection produces and displays the second collage', async () => {
+test('selecting the second frame produces and displays the second collage', async () => {
   const userData = await createUserDataDirectory();
   let kiosk: RunningKiosk | null = null;
   try {
     kiosk = await launchKiosk(userData);
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await startAndWaitForReview(kiosk.page);
     await kiosk.page.getByTestId('collage-option-2').click();
     await expect(kiosk.page.getByTestId('collage-option-2')).toHaveAttribute(
@@ -188,6 +231,7 @@ test('three production-length countdowns require at least 15 seconds', async () 
       GRACE_BOOTH_E2E_REVIEW_MODE: 'continuous',
     });
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     const startedAt = Date.now();
     await kiosk.page.getByRole('button', { name: 'Start photo session' }).click();
     await expect(kiosk.page.getByTestId('review-screen')).toBeVisible({ timeout: 45_000 });
@@ -207,6 +251,7 @@ test('4-slot per-shot capture pauses after each shot, retakes a single slot clea
     kiosk = await launchKiosk(userData, { GRACE_BOOTH_E2E_COUNTDOWN_MS: String(countdownMs) });
     const { page } = kiosk;
     await bootstrap(page);
+    await seedTestFrames(kiosk.app);
 
     await unlockAdmin(page);
     await expect(page.getByTestId('frame-editor')).toBeVisible({ timeout: 30_000 });
@@ -311,6 +356,7 @@ test('default 8-second per-shot countdown runs on every shot and Admin capture s
     });
     const { page } = kiosk;
     await bootstrap(page);
+    await seedTestFrames(kiosk.app);
 
     await page.getByRole('button', { name: 'Start photo session' }).click();
     await expect(page.getByTestId('capture-screen')).toBeVisible();
@@ -392,6 +438,7 @@ test('camera failure requires the operator passcode before restart', async () =>
       GRACE_BOOTH_E2E_COUNTDOWN_MS: 500,
     });
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await kiosk.page.getByRole('button', { name: 'Start photo session' }).click();
     await expect(kiosk.page.getByTestId('shot-review-screen')).toBeVisible({ timeout: 15_000 });
     await kiosk.page.getByTestId('shot-review-continue').click();
@@ -414,6 +461,7 @@ test('automatic 1/3/8 second retry cycle exhausts and manual retry succeeds', as
   try {
     kiosk = await launchKiosk(userData, { GRACE_BOOTH_E2E_UPLOAD_FAILURES: 4 });
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await startAndWaitForReview(kiosk.page);
     const acceptedAt = Date.now();
     await kiosk.page.getByRole('button', { name: 'Use these photos' }).click();
@@ -443,6 +491,7 @@ for (const phase of ['create', 'upload', 'confirm'] as const) {
       }[phase];
       kiosk = await launchKiosk(userData, { [delayVariable]: 10_000 });
       await bootstrap(kiosk.page);
+      await seedTestFrames(kiosk.app);
       await startAndWaitForReview(kiosk.page);
       await kiosk.page.getByRole('button', { name: 'Use these photos' }).click();
       await expect(kiosk.page.getByTestId('processing-screen')).toHaveAttribute(
@@ -469,8 +518,17 @@ type E2ePrintHandle = {
     pendingDocumentKeys(): string[];
   };
   addLandscape4rFrame(): Promise<string>;
+  seedTestFrames(): Promise<{
+    primaryId: string;
+    secondaryId: string;
+    singleShot4rId: string;
+  }>;
   seedCollageSession(createdAt: number): Promise<string>;
 };
+
+async function seedTestFrames(app: ElectronApplication): Promise<void> {
+  await printHandle(app, (handle) => handle.seedTestFrames());
+}
 
 async function printHandle<T>(
   app: ElectronApplication,
@@ -497,6 +555,7 @@ test('4R print with the printer offline: Proceed, queue, then print once when it
   try {
     kiosk = await launchKiosk(userData);
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await printHandle(kiosk.app, (handle) => handle.addLandscape4rFrame());
     await printHandle(kiosk.app, (handle) => handle.printer.setStatus('offline'));
     await expect(kiosk.page.getByTestId('printer-indicator')).toContainText('Printer offline', {
@@ -555,6 +614,7 @@ test('shows session print status when printing is on with a ready printer, and h
   try {
     kiosk = await launchKiosk(userData);
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await printHandle(kiosk.app, (handle) => handle.addLandscape4rFrame());
 
     await startAndWaitForReview(kiosk.page);
@@ -593,6 +653,7 @@ test('operator cancels a queued copy and reprints from Recent photos', async () 
   try {
     kiosk = await launchKiosk(userData);
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await printHandle(kiosk.app, (handle) => handle.addLandscape4rFrame());
     await printHandle(kiosk.app, (handle) => handle.printer.setStatus('paper_out'));
 
@@ -638,7 +699,7 @@ test('operator cancels a queued copy and reprints from Recent photos', async () 
   }
 });
 
-test('operator activates 1-shot No Frame (4R), guest captures 1 photo, prints on 4R, and reviews result', async () => {
+test('operator activates a 1-shot 4R frame, guest captures 1 photo, prints on 4R, and reviews result', async () => {
   const userData = await createUserDataDirectory();
   let kiosk: RunningKiosk | null = null;
   try {
@@ -648,15 +709,16 @@ test('operator activates 1-shot No Frame (4R), guest captures 1 photo, prints on
     });
     const { page, app } = kiosk;
     await bootstrap(page);
+    await seedTestFrames(app);
 
     await unlockAdmin(page);
     const frameLibrary = page.getByTestId('frame-library');
     await expect(frameLibrary).toBeVisible();
-    const noFrameRow = frameLibrary
+    const singleShotRow = frameLibrary
       .locator('button.frame-library__select')
-      .filter({ hasText: 'No Frame (4R)' });
-    await expect(noFrameRow).toContainText('1 slot');
-    await noFrameRow.click();
+      .filter({ hasText: 'Single Shot 4R' });
+    await expect(singleShotRow).toContainText('1 slot');
+    await singleShotRow.click();
 
     await page.getByRole('button', { name: 'Use for new sessions' }).click();
     await expect(page.getByRole('button', { name: 'Active for new sessions' })).toBeDisabled();
@@ -668,7 +730,7 @@ test('operator activates 1-shot No Frame (4R), guest captures 1 photo, prints on
     await page.getByRole('button', { name: 'Start photo session' }).click();
     await expect(page.getByTestId('review-screen')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.review-shots img')).toHaveCount(1);
-    await expect(page.getByTestId('collage-option-1')).toContainText('No Frame (4R)');
+    await expect(page.getByTestId('collage-option-1')).toContainText('Single Shot 4R');
     await expect(page.getByTestId('collage-option-1')).toHaveAttribute('aria-checked', 'true');
 
     await page.getByRole('switch', { name: 'Print this photo' }).click();
@@ -711,6 +773,7 @@ test('Recent photos displays all captures from today beyond 20 and excludes prio
       GRACE_BOOTH_E2E_REVIEW_MODE: 'continuous',
     });
     await bootstrap(kiosk.page);
+    await seedTestFrames(kiosk.app);
     await startAndWaitForReview(kiosk.page);
     await kiosk.page.getByRole('button', { name: 'Use these photos' }).click();
     await expect(kiosk.page.getByTestId('final-screen')).toBeVisible({ timeout: 45_000 });

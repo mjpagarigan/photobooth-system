@@ -23,7 +23,7 @@ import type { UploadQueue } from '../../src/main/cloud/upload-queue.js';
 import type { CapturePolicyOverride } from '../../src/main/config.js';
 import { PrintRepository } from '../../src/main/database/print-repository.js';
 import type { StoredFrame } from '../../src/main/database/repositories.js';
-import { FrameService, NO_FRAME_4R_NAME } from '../../src/main/frame/frame-service.js';
+import { FrameService } from '../../src/main/frame/frame-service.js';
 import type { ImageProcessor } from '../../src/main/image/image-worker-client.js';
 import {
   MOCK_PRINTER_NAME,
@@ -44,6 +44,93 @@ afterEach(async () => {
 });
 
 describe('booth workflow camera recovery', () => {
+  it('starts with zero frames on a fresh database, blocks Start, and enables Start after frame import', async () => {
+    const testStore = createTestStore();
+    store = testStore;
+    const queue = new FakeUploadQueue();
+    const camera = new SequencedCamera(['ready']);
+    const imageProcessor: ImageProcessor = {
+      process: () => Promise.reject(new Error('not used')),
+      validateSourceJpeg: () => Promise.reject(new Error('not used')),
+      normalizeFramePng: (bytes) =>
+        sharp(bytes)
+          .metadata()
+          .then((meta) => ({
+            bytes: Buffer.from(bytes),
+            width: meta.width,
+            height: meta.height,
+          })),
+      createThumbnail: () => Promise.reject(new Error('not used')),
+      close: () => Promise.resolve(),
+    };
+    const frames = new FrameService(testStore.repository, testStore.vault, imageProcessor);
+    const qrService = {
+      render: () => Promise.resolve({ imageDataUrl: 'data:image/png;base64,mockqr' }),
+    } as unknown as QrService;
+
+    workflow = new BoothWorkflow(
+      testStore.repository,
+      testStore.vault,
+      camera,
+      frames,
+      imageProcessor,
+      queue as unknown as UploadQueue,
+      qrService,
+      {
+        captureOverride: { countdownMs: 60_000, reviewMode: 'continuous' },
+        isDualDisplayActive: () => false,
+        now: () => 2_000,
+      },
+    );
+
+    await workflow.initialize();
+    expect(frames.listFrames()).toEqual([]);
+
+    const emptySnap = workflow.getSnapshot();
+    expect(emptySnap).toMatchObject({
+      screen: 'attract',
+      state: null,
+      controls: { canStart: false },
+      message: 'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+    });
+    expect(emptySnap.requiredShotCount).toBeUndefined();
+
+    await expect(workflow.start()).rejects.toMatchObject({
+      code: 'frame_missing',
+      safeMessage:
+        'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+    });
+
+    const png = await sharp({
+      create: {
+        width: 1_200,
+        height: 3_600,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const imported = await frames.importFrame('Event Frame', png);
+    workflow.refreshIdleSnapshot();
+
+    const readySnap = workflow.getSnapshot();
+    expect(readySnap).toMatchObject({
+      screen: 'attract',
+      requiredShotCount: 3,
+      controls: { canStart: true },
+      message: null,
+    });
+
+    frames.deleteFrame(imported.id);
+    workflow.refreshIdleSnapshot();
+    expect(workflow.getSnapshot()).toMatchObject({
+      screen: 'attract',
+      controls: { canStart: false },
+      message: 'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+    });
+  });
+
   it('keeps Attract when advisory startup warm-up fails', async () => {
     ({ store, workflow } = createWorkflow(new SequencedCamera(['throw'])));
     await workflow.initialize();
@@ -107,8 +194,6 @@ describe('booth workflow camera recovery', () => {
       close: () => Promise.resolve(),
     };
     const frameService = {
-      ensureDefaultFrame: () => Promise.resolve(undefined),
-      ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
       getFrameOptions: () => [null, null],
       getFrameSummaries: () => [],
       listFrames: () => [],
@@ -187,8 +272,6 @@ describe('booth workflow camera recovery', () => {
     };
 
     const frameService = {
-      ensureDefaultFrame: () => Promise.resolve(mockFrame1),
-      ensureDefaultFrames: () => Promise.resolve({ option1: mockFrame1, option2: mockFrame2 }),
       getFrameOptions: () => [mockFrame1, mockFrame2],
       getFrameSummaries: () => [
         { ...mockFrame1, mediaUrl: `grace-booth-media://asset/${frame1Id}` },
@@ -622,8 +705,6 @@ describe('per-shot capture review and continuous mode', () => {
 
       const queue = new FakeUploadQueue();
       const frameService = {
-        ensureDefaultFrame: () => Promise.resolve(undefined),
-        ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
         getFrameOptions: () => [null, null],
         getFrameSummaries: () => [],
         listFrames: () => [],
@@ -1030,8 +1111,6 @@ describe('dual display handoff', () => {
     queue.testStore = testStore;
 
     const frameService = {
-      ensureDefaultFrame: () => Promise.resolve(undefined),
-      ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
       getFrameOptions: () => [null, null],
       getFrameSummaries: () => [
         {
@@ -1105,17 +1184,6 @@ describe('dual display handoff', () => {
     expect(workflow.getSnapshot()).toMatchObject({ screen: 'attract', state: null });
     expect(workflow.getQrStationState()).toMatchObject({ status: 'idle' });
 
-    // Start session and complete 3 captures
-    const startSnap = await workflow.start();
-    const sessionId = startSnap.sessionId!;
-
-    // Directly put session into review state with 3 captures
-    testStore.database.raw
-      .prepare(
-        "UPDATE sessions SET state = 'review', capture_count = 3, selected_frame_id = '22222222-2222-4222-8222-222222222222' WHERE id = ?",
-      )
-      .run(sessionId);
-
     testStore.repository.addFrame(
       {
         id: '22222222-2222-4222-8222-222222222222',
@@ -1165,6 +1233,15 @@ describe('dual display handoff', () => {
       ],
     );
 
+    const startSnap = await workflow.start();
+    const sessionId = startSnap.sessionId!;
+
+    testStore.database.raw
+      .prepare(
+        "UPDATE sessions SET state = 'review', capture_count = 3, selected_frame_id = '22222222-2222-4222-8222-222222222222' WHERE id = ?",
+      )
+      .run(sessionId);
+
     // Accept photos
     const afterAccept = workflow.acceptPhotos('22222222-2222-4222-8222-222222222222');
 
@@ -1204,8 +1281,6 @@ describe('dual display handoff', () => {
       close: () => Promise.resolve(),
     };
     const frameService = {
-      ensureDefaultFrame: () => Promise.resolve(undefined),
-      ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
       getFrameOptions: () => [null, null],
       getFrameSummaries: () => [],
       listFrames: () => [],
@@ -1306,8 +1381,6 @@ describe('dual display handoff', () => {
         close: () => Promise.resolve(),
       };
       const frameService = {
-        ensureDefaultFrame: () => Promise.resolve(undefined),
-        ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
         getFrameOptions: () => [null, null],
         getFrameSummaries: () => [],
         listFrames: () => [],
@@ -1443,7 +1516,7 @@ describe('print choice at review', () => {
     expect(requests).toEqual([]);
   });
 
-  it('runs a 1-shot printable 4R session when a 1-slot No Frame preset is activated', async () => {
+  it('runs a 1-shot printable 4R session when a 1-slot 4R frame is imported and activated', async () => {
     const requests: [string, number][] = [];
     const print: WorkflowPrintPort = {
       requestSessionPrint: (sessionId: string, copies: number) =>
@@ -1471,15 +1544,7 @@ describe('print choice at review', () => {
       createThumbnail: () => Promise.reject(new Error('not used')),
       close: () => Promise.resolve(),
     };
-    const frames = new FrameService(
-      testStore.repository,
-      testStore.vault,
-      {
-        option1: fileURLToPath(new URL('../../resources/frames/mat-frame.png', import.meta.url)),
-        option2: fileURLToPath(new URL('../../resources/frames/anniv-frame.png', import.meta.url)),
-      },
-      imageProcessor,
-    );
+    const frames = new FrameService(testStore.repository, testStore.vault, imageProcessor);
     const qrService = {
       render: () => Promise.resolve({ imageDataUrl: 'data:image/png;base64,mockqr' }),
     } as unknown as QrService;
@@ -1500,9 +1565,29 @@ describe('print choice at review', () => {
     );
     await workflow.initialize();
 
-    const noFrame = frames.listFrames().find((frame) => frame.name === NO_FRAME_4R_NAME);
-    expect(noFrame).toBeDefined();
-    frames.activateFrame(noFrame!.id);
+    const fourRPng = await sharp({
+      create: {
+        width: 3_600,
+        height: 2_400,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const singleShotFrame = await frames.importFrame('Single Shot 4R', fourRPng, [
+      {
+        slotIndex: 1,
+        zIndex: 0,
+        name: 'Photo 1',
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+        cropMode: 'crop-to-fill',
+      },
+    ]);
+    frames.activateFrame(singleShotFrame.id);
 
     const started = await workflow.start();
     expect(started.requiredShotCount).toBe(1);
@@ -1534,10 +1619,13 @@ describe('print choice at review', () => {
 
     const reviewSnap = workflow.getSnapshot();
     expect(reviewSnap.screen).toBe('review');
-    expect(reviewSnap.media.frames?.map((frame) => frame.id)).toContain(noFrame!.id);
-    expect(reviewSnap.media.frame).toMatchObject({ id: noFrame!.id, name: NO_FRAME_4R_NAME });
+    expect(reviewSnap.media.frames?.map((frame) => frame.id)).toContain(singleShotFrame.id);
+    expect(reviewSnap.media.frame).toMatchObject({
+      id: singleShotFrame.id,
+      name: 'Single Shot 4R',
+    });
 
-    workflow.acceptPhotos(noFrame!.id, { copies: 2 });
+    workflow.acceptPhotos(singleShotFrame.id, { copies: 2 });
     expect(requests).toEqual([[started.sessionId!, 2]]);
   }, 15_000);
 
@@ -1592,8 +1680,6 @@ describe('print choice at review', () => {
         close: () => Promise.resolve(),
       };
       const frameService = {
-        ensureDefaultFrame: () => Promise.resolve(undefined),
-        ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
         getFrameOptions: () => [null, null],
         getFrameSummaries: () => [],
         listFrames: () => [],
@@ -1765,8 +1851,6 @@ describe('print choice at review', () => {
         close: () => Promise.resolve(),
       };
       const frameService = {
-        ensureDefaultFrame: () => Promise.resolve(undefined),
-        ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
         getFrameOptions: () => [null, null],
         getFrameSummaries: () => [],
         listFrames: () => [],
@@ -1918,8 +2002,6 @@ describe('print choice at review', () => {
         close: () => Promise.resolve(),
       };
       const frameService = {
-        ensureDefaultFrame: () => Promise.resolve(undefined),
-        ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
         getFrameOptions: () => [null, null],
         getFrameSummaries: () => [],
         listFrames: () => [],
@@ -2045,8 +2127,6 @@ describe('print choice at review', () => {
       close: () => Promise.resolve(),
     };
     const frameService = {
-      ensureDefaultFrame: () => Promise.resolve(undefined),
-      ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
       getFrameOptions: () => [null, null],
       getFrameSummaries: () => [],
       listFrames: () => [],
@@ -2143,8 +2223,6 @@ describe('print choice at review', () => {
         close: () => Promise.resolve(),
       };
       const frameService = {
-        ensureDefaultFrame: () => Promise.resolve(undefined),
-        ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
         getFrameOptions: () => [null, null],
         getFrameSummaries: () => [],
         listFrames: () => [],
@@ -2232,9 +2310,39 @@ function createWorkflow(
     now?: () => number;
     imageProcessor?: ImageProcessor;
     print?: WorkflowPrintPort;
+    seedDefaultFrame?: boolean;
   } = {},
 ): { store: TestStore; workflow: BoothWorkflow } {
   const testStore = createTestStore();
+  if (overrides.seedDefaultFrame !== false) {
+    const frameVault = testStore.vault.write('frames', Buffer.from('default-test-frame'));
+    testStore.repository.addFrame(
+      {
+        id: randomUUID(),
+        name: 'Test 3-Slot Frame',
+        encryptedPath: frameVault.relativePath,
+        width: 1_200,
+        height: 3_600,
+        byteSize: frameVault.byteSize,
+        sha256: frameVault.sha256,
+        revision: 0,
+        sortOrder: 1,
+        archived: false,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      [1, 2, 3].map((slotIndex) => ({
+        slotIndex,
+        zIndex: slotIndex - 1,
+        name: `Photo ${slotIndex}`,
+        x: 0.1,
+        y: (slotIndex - 1) * 0.3,
+        width: 0.8,
+        height: 0.25,
+        cropMode: 'crop-to-fill' as const,
+      })),
+    );
+  }
   const queue = new FakeUploadQueue();
   const imageProcessor: ImageProcessor = overrides.imageProcessor ?? {
     process: () => Promise.reject(new Error('not used')),
@@ -2244,8 +2352,6 @@ function createWorkflow(
     close: () => Promise.resolve(),
   };
   const frameService = {
-    ensureDefaultFrame: () => Promise.resolve(undefined),
-    ensureDefaultFrames: () => Promise.resolve({ option1: undefined, option2: undefined }),
     getFrameOptions: () => [null, null],
     getFrameSummaries: () => [],
     listFrames: () => [],

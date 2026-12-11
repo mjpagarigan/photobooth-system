@@ -1270,7 +1270,7 @@ export function App() {
           onOpenCameras={() => setCameraSetupOpen(true)}
           onOpenRecent={() => void openRecentGallery()}
           onStart={startGuestSession}
-          shotCount={snapshot.requiredShotCount ?? 3}
+          shotCount={snapshot.requiredShotCount}
         />
       );
     }
@@ -1435,7 +1435,10 @@ export function App() {
                 <FrameEditor
                   busy={adminBusy}
                   error={adminError}
-                  frames={adminSettings.frames ?? [adminSettings.activeFrame]}
+                  frames={
+                    adminSettings.frames ??
+                    (adminSettings.activeFrame ? [adminSettings.activeFrame] : [])
+                  }
                   onAddFrame={() => void addFrame()}
                   onActivateFrame={(frameId) => void activateFrame(frameId)}
                   onDeleteFrame={(frameId) => void deleteFrame(frameId)}
@@ -1481,7 +1484,7 @@ export function App() {
                 </section>
               ) : (
                 <AdminSettings
-                  key={`${adminSettings.activeFrame.id}:${adminSettings.revision}`}
+                  key={`${adminSettings.activeFrame?.id ?? 'no-frame'}:${adminSettings.revision}`}
                   busy={adminBusy}
                   error={adminError}
                   health={health}
