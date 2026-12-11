@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(87);
+select plan(100);
 
 set local timezone = 'America/Denver';
 
@@ -18,6 +18,24 @@ select has_column(
   'photo_sessions',
   'recruitment_button_text',
   'recruitment button text is snapshotted with the photo'
+);
+select has_column(
+  'public',
+  'photo_sessions',
+  'google_photos_sync_enabled',
+  'google photos sync flag is snapshotted with the photo'
+);
+select has_column(
+  'public',
+  'photo_sessions',
+  'google_photos_album_id',
+  'google photos target album id is snapshotted with the photo'
+);
+select has_column(
+  'public',
+  'google_sync_queue',
+  'album_id',
+  'sync queue carries target album id per photo'
 );
 select has_column(
   'public',
@@ -104,12 +122,36 @@ select ok(
   not has_table_privilege('anon', 'public.booth_devices', 'SELECT'),
   'anon cannot read booth identities'
 );
+select ok(
+  (
+    select relrowsecurity and relforcerowsecurity
+    from pg_class
+    where oid = 'public.google_photos_config'::regclass
+  ),
+  'google photos config forces RLS'
+);
+select ok(
+  (
+    select relrowsecurity and relforcerowsecurity
+    from pg_class
+    where oid = 'public.google_sync_queue'::regclass
+  ),
+  'google sync queue forces RLS'
+);
+select ok(
+  not has_table_privilege('anon', 'public.google_photos_config', 'SELECT'),
+  'anon cannot read google photos config'
+);
+select ok(
+  not has_table_privilege('anon', 'public.google_sync_queue', 'SELECT'),
+  'anon cannot read google sync queue'
+);
 select has_function(
   'public',
   'create_or_get_photo_session',
   array[
     'uuid', 'uuid', 'uuid', 'text', 'text', 'text', 'text', 'bigint', 'text', 'integer',
-    'integer', 'text', 'text'
+    'integer', 'text', 'text', 'boolean', 'text'
   ],
   'atomic stable create replay exists'
 );
@@ -934,6 +976,201 @@ select is(
   ),
   0::bigint,
   'storage has no anon or authenticated object policy'
+);
+
+select throws_ok(
+  $$
+    select *
+    from public.create_or_get_photo_session(
+      'cccccccc-1111-4111-8111-111111111111',
+      '11111111-1111-4111-8111-111111111111',
+      'cccccccc-2222-4222-8222-222222222222',
+      repeat('11', 32),
+      '08-24-2026/08-24-2026-08-00-01.jpg',
+      'r2',
+      'image/jpeg',
+      1000000,
+      repeat('22', 32),
+      1200,
+      3600,
+      null,
+      'Join a ministry',
+      true,
+      null
+    )
+  $$,
+  '23514',
+  'new row for relation "photo_sessions" violates check constraint "photo_sessions_google_photos_target"',
+  'sync enabled without an album id is rejected'
+);
+
+select throws_ok(
+  $$
+    select *
+    from public.create_or_get_photo_session(
+      'cccccccc-3333-4333-8333-333333333333',
+      '11111111-1111-4111-8111-111111111111',
+      'cccccccc-4444-4444-8444-444444444444',
+      repeat('12', 32),
+      '08-24-2026/08-24-2026-08-00-02.jpg',
+      'r2',
+      'image/jpeg',
+      1000000,
+      repeat('23', 32),
+      1200,
+      3600,
+      null,
+      'Join a ministry',
+      false,
+      'album_should_fail'
+    )
+  $$,
+  '23514',
+  'new row for relation "photo_sessions" violates check constraint "photo_sessions_google_photos_target"',
+  'sync disabled with an album id is rejected'
+);
+
+update public.google_photos_config
+set enabled = false, album_id = 'legacy_global_album'
+where id = 1;
+
+select * from public.create_or_get_photo_session(
+  'dddddddd-1111-4111-8111-111111111111',
+  '11111111-1111-4111-8111-111111111111',
+  'dddddddd-2222-4222-8222-222222222222',
+  repeat('31', 32),
+  '08-24-2026/08-24-2026-08-00-03.jpg',
+  'r2',
+  'image/jpeg',
+  1000000,
+  repeat('41', 32),
+  1200,
+  3600,
+  null,
+  'Join a ministry',
+  true,
+  'album_event_a'
+);
+
+select * from public.create_or_get_photo_session(
+  'dddddddd-3333-4333-8333-333333333333',
+  '11111111-1111-4111-8111-111111111111',
+  'dddddddd-4444-4444-8444-444444444444',
+  repeat('32', 32),
+  '08-24-2026/08-24-2026-08-00-04.jpg',
+  'r2',
+  'image/jpeg',
+  1000000,
+  repeat('42', 32),
+  1200,
+  3600,
+  null,
+  'Join a ministry',
+  true,
+  'album_event_b'
+);
+
+select * from public.finalize_photo_session(
+  'dddddddd-1111-4111-8111-111111111111',
+  '11111111-1111-4111-8111-111111111111',
+  repeat('31', 32),
+  0
+);
+
+select * from public.finalize_photo_session(
+  'dddddddd-3333-4333-8333-333333333333',
+  '11111111-1111-4111-8111-111111111111',
+  repeat('32', 32),
+  0
+);
+
+select is(
+  (
+    select array_agg(album_id order by album_id)
+    from public.claim_google_photos_sync(10, 60)
+  ),
+  array['album_event_a', 'album_event_b']::text[],
+  'per-upload albums enqueue and claim independently even when global enabled is false'
+);
+
+update public.google_photos_config
+set enabled = true, album_id = 'legacy_global_album'
+where id = 1;
+
+select * from public.create_or_get_photo_session(
+  'eeeeeeee-1111-4111-8111-111111111111',
+  '11111111-1111-4111-8111-111111111111',
+  'eeeeeeee-2222-4222-8222-222222222222',
+  repeat('33', 32),
+  '08-24-2026/08-24-2026-08-00-05.jpg',
+  'r2',
+  'image/jpeg',
+  1000000,
+  repeat('43', 32),
+  1200,
+  3600,
+  null,
+  'Join a ministry',
+  false,
+  null
+);
+
+select * from public.finalize_photo_session(
+  'eeeeeeee-1111-4111-8111-111111111111',
+  '11111111-1111-4111-8111-111111111111',
+  repeat('33', 32),
+  0
+);
+
+select is(
+  (
+    select count(*)
+    from public.google_sync_queue
+    where session_id = 'eeeeeeee-1111-4111-8111-111111111111'
+  ),
+  0::bigint,
+  'explicit disabled sync does not enqueue even when global config is enabled'
+);
+
+select * from public.create_or_get_photo_session(
+  'ffffffff-1111-4111-8111-111111111111',
+  '11111111-1111-4111-8111-111111111111',
+  'ffffffff-2222-4222-8222-222222222222',
+  repeat('34', 32),
+  '08-24-2026/08-24-2026-08-00-06.jpg',
+  'r2',
+  'image/jpeg',
+  1000000,
+  repeat('44', 32),
+  1200,
+  3600,
+  null
+);
+
+select * from public.finalize_photo_session(
+  'ffffffff-1111-4111-8111-111111111111',
+  '11111111-1111-4111-8111-111111111111',
+  repeat('34', 32),
+  0
+);
+
+select is(
+  (
+    select album_id
+    from public.google_sync_queue
+    where session_id = 'ffffffff-1111-4111-8111-111111111111'
+  ),
+  'legacy_global_album',
+  'legacy omitted sync falls back to global google_photos_config album'
+);
+
+select is(
+  (
+    select pending_count
+    from public.get_google_photos_sync_stats('album_event_a')
+  ),
+  1::bigint,
+  'sync stats filter counts to the requested album id'
 );
 
 select * from finish();

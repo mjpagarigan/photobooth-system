@@ -1,5 +1,96 @@
 import { assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
-import { escapeHtml, handler, renderOAuthCallbackPage } from '../google-photos-auth/index.ts';
+import type { AdminClient } from '../_shared/supabase.ts';
+import {
+  createGooglePhotosAuthHandler,
+  escapeHtml,
+  handler,
+  renderOAuthCallbackPage,
+} from '../google-photos-auth/index.ts';
+
+type MockConfigRow = {
+  connected_email: string | null;
+  album_id: string | null;
+  album_title: string | null;
+  album_share_url: string | null;
+  refresh_token_encrypted: string | null;
+  enabled: boolean;
+};
+
+function createMockAdmin(options: {
+  config: MockConfigRow | null;
+  statsRow?: {
+    synced_count: number;
+    pending_count: number;
+    failed_count: number;
+    last_synced_at: string | null;
+  };
+}) {
+  const mutations: { table: string; op: string; payload: unknown }[] = [];
+  const rpcCalls: { fn: string; args: Record<string, unknown> | undefined }[] = [];
+
+  const admin = {
+    from(table: string) {
+      return {
+        select() {
+          return {
+            eq() {
+              return {
+                maybeSingle() {
+                  return Promise.resolve({ data: options.config, error: null });
+                },
+              };
+            },
+          };
+        },
+        update(payload: unknown) {
+          mutations.push({ table, op: 'update', payload });
+          return {
+            eq() {
+              return Promise.resolve({ data: null, error: null });
+            },
+          };
+        },
+        insert(payload: unknown) {
+          mutations.push({ table, op: 'insert', payload });
+          return Promise.resolve({ data: null, error: null });
+        },
+      };
+    },
+    rpc(fn: string, args?: Record<string, unknown>) {
+      rpcCalls.push({ fn, args });
+      if (fn === 'get_google_photos_sync_stats') {
+        return Promise.resolve({
+          data: options.statsRow ? [options.statsRow] : [],
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+  };
+
+  return {
+    admin: admin as unknown as AdminClient,
+    mutations,
+    rpcCalls,
+  };
+}
+
+function postAuth(body: unknown): Request {
+  return new Request('https://example.test/functions/v1/google-photos-auth', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer test-token-value-12345' },
+    body: JSON.stringify(body),
+  });
+}
+
+const TEST_ENV = (key: string): string | undefined => {
+  const map: Record<string, string> = {
+    GOOGLE_CLIENT_ID: 'client-id',
+    GOOGLE_CLIENT_SECRET: 'client-secret',
+    SUPABASE_URL: 'https://project.example.test',
+  };
+  return map[key];
+};
 
 Deno.test('GET ?error escapes HTML payloads and serves Apple light styling with strict CSP', async () => {
   const payload = '<script>alert(1)</script>';
@@ -52,4 +143,156 @@ Deno.test('escapeHtml neutralizes HTML metacharacters', () => {
     escapeHtml(`& < > " '`),
     '&amp; &lt; &gt; &quot; &#39;',
   );
+});
+
+Deno.test('POST get-status forwards albumId to get_google_photos_sync_stats', async () => {
+  const { admin, rpcCalls } = createMockAdmin({
+    config: {
+      connected_email: 'shared@example.org',
+      album_id: 'legacy_album',
+      album_title: 'Legacy Album',
+      album_share_url: 'https://photos.app.goo.gl/legacy',
+      refresh_token_encrypted: 'rtok',
+      enabled: true,
+    },
+    statsRow: {
+      synced_count: 7,
+      pending_count: 2,
+      failed_count: 1,
+      last_synced_at: '2026-12-11T10:00:00.000Z',
+    },
+  });
+
+  const authHandler = createGooglePhotosAuthHandler({
+    createAdminClient: () => admin,
+    authenticateBooth: () => Promise.resolve({ id: 'booth-1' } as never),
+    getEnv: TEST_ENV,
+  });
+
+  const response = await authHandler(postAuth({ action: 'get-status', albumId: '  album_laptop_b  ' }));
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.config.connectedEmail, 'shared@example.org');
+  assertEquals(body.stats.syncedCount, 7);
+  assertEquals(body.stats.pendingCount, 2);
+  assertEquals(body.stats.failedCount, 1);
+  assertEquals(rpcCalls, [
+    { fn: 'get_google_photos_sync_stats', args: { p_album_id: 'album_laptop_b' } },
+  ]);
+});
+
+Deno.test('POST save-config and create-album do not overwrite google_photos_config row id = 1', async () => {
+  const { admin, mutations } = createMockAdmin({
+    config: {
+      connected_email: 'shared@example.org',
+      album_id: 'legacy_album',
+      album_title: 'Legacy Album',
+      album_share_url: 'https://photos.app.goo.gl/legacy',
+      refresh_token_encrypted: 'rtok',
+      enabled: true,
+    },
+  });
+
+  const authHandler = createGooglePhotosAuthHandler({
+    createAdminClient: () => admin,
+    authenticateBooth: () => Promise.resolve({ id: 'booth-1' } as never),
+    getEnv: TEST_ENV,
+    refreshGoogleAccessToken: () => Promise.resolve('access-token'),
+    createAlbumInGooglePhotos: (_token, title) =>
+      Promise.resolve({
+        albumId: 'created_album_event_b',
+        albumTitle: title,
+        shareUrl: 'https://photos.app.goo.gl/event-b',
+      }),
+  });
+
+  const saveRes = await authHandler(
+    postAuth({
+      action: 'save-config',
+      config: {
+        connectedEmail: 'shared@example.org',
+        albumId: 'album_event_b',
+        albumTitle: 'Event B',
+        albumShareUrl: 'https://photos.app.goo.gl/event-b',
+        enabled: true,
+      },
+    }),
+  );
+  assertEquals(saveRes.status, 200);
+
+  const createRes = await authHandler(postAuth({ action: 'create-album', title: 'Event B Gala' }));
+  assertEquals(createRes.status, 200);
+  const createdBody = await createRes.json();
+  assertEquals(createdBody.data.albumId, 'created_album_event_b');
+  assertEquals(mutations.length, 0);
+});
+
+Deno.test('POST test-upload targets caller albumId without mutating row id = 1 and rejects when no album is configured', async () => {
+  const uploadedTo: (string | null | undefined)[] = [];
+  let createdAlbumCalled = false;
+
+  const { admin, mutations } = createMockAdmin({
+    config: {
+      connected_email: 'shared@example.org',
+      album_id: 'legacy_album',
+      album_title: 'Legacy Album',
+      album_share_url: null,
+      refresh_token_encrypted: 'rtok',
+      enabled: false,
+    },
+  });
+
+  const authHandler = createGooglePhotosAuthHandler({
+    createAdminClient: () => admin,
+    authenticateBooth: () => Promise.resolve({ id: 'booth-1' } as never),
+    getEnv: TEST_ENV,
+    refreshGoogleAccessToken: () => Promise.resolve('access-token'),
+    createAlbumInGooglePhotos: () => {
+      createdAlbumCalled = true;
+      return Promise.resolve({ albumId: 'unexpected', albumTitle: 'Unexpected', shareUrl: '' });
+    },
+    uploadBytesToGooglePhotos: () => Promise.resolve('test-upload-token'),
+    addMediaItemToAlbum: (_token, albumId) => {
+      uploadedTo.push(albumId);
+      return Promise.resolve('media-1');
+    },
+  });
+
+  const resWithAlbum = await authHandler(
+    postAuth({ action: 'test-upload', albumId: 'album_laptop_b', albumTitle: 'Event B' }),
+  );
+  assertEquals(resWithAlbum.status, 200);
+  const bodyWithAlbum = await resWithAlbum.json();
+  assertEquals(bodyWithAlbum.data.success, true);
+  assertStringIncludes(bodyWithAlbum.data.message, 'Event B');
+  assertEquals(uploadedTo, ['album_laptop_b']);
+  assertEquals(mutations.length, 0);
+
+  const emptyAdmin = createMockAdmin({
+    config: {
+      connected_email: 'shared@example.org',
+      album_id: null,
+      album_title: null,
+      album_share_url: null,
+      refresh_token_encrypted: 'rtok',
+      enabled: false,
+    },
+  });
+  const emptyHandler = createGooglePhotosAuthHandler({
+    createAdminClient: () => emptyAdmin.admin,
+    authenticateBooth: () => Promise.resolve({ id: 'booth-1' } as never),
+    getEnv: TEST_ENV,
+    createAlbumInGooglePhotos: () => {
+      createdAlbumCalled = true;
+      return Promise.resolve({ albumId: 'unexpected', albumTitle: 'Unexpected', shareUrl: '' });
+    },
+  });
+
+  const resMissing = await emptyHandler(postAuth({ action: 'test-upload' }));
+  assertEquals(resMissing.status, 200);
+  const bodyMissing = await resMissing.json();
+  assertEquals(bodyMissing.data.success, false);
+  assertEquals(bodyMissing.data.message, 'No target Google Photos album selected on this laptop.');
+  assertEquals(createdAlbumCalled, false);
+  assertEquals(emptyAdmin.mutations.length, 0);
 });

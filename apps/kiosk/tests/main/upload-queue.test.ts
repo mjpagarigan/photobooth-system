@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   AuthorizePhotoRepairResponse,
   ConfirmUploadResponse,
+  CreateUploadRequest,
   CreateUploadResponse,
   ResumeUploadResponse,
   PhotoAvailability,
@@ -184,6 +185,42 @@ describe('persistent upload queue', () => {
     const session = store.repository.requireSession(job.sessionId);
     expect(session.state).toBe('ready');
   });
+
+  it('sends the session-snapshotted googlePhotosAlbumId even after settings change and sends null when disabled', async () => {
+    store = createTestStore();
+    store.repository.setGooglePhotosConfig({
+      enabled: true,
+      connectedEmail: 'shared@example.org',
+      albumId: 'album_event_a',
+      albumTitle: 'Event A',
+      albumShareUrl: 'https://photos.app.goo.gl/event-a',
+    });
+    createQueuedSession(store, 1_000);
+
+    store.repository.setGooglePhotosConfig({
+      enabled: true,
+      connectedEmail: 'shared@example.org',
+      albumId: 'album_event_b',
+      albumTitle: 'Event B',
+      albumShareUrl: 'https://photos.app.goo.gl/event-b',
+    });
+
+    const delivery = new TransientDelivery(0);
+    queue = new UploadQueue(store.repository, store.vault, store.secrets, delivery);
+    expect(await queue.processOneNow()).toBe(true);
+    expect(delivery.createRequests[0]?.googlePhotosAlbumId).toBe('album_event_a');
+
+    store.repository.setGooglePhotosConfig({
+      enabled: false,
+      connectedEmail: 'shared@example.org',
+      albumId: 'album_event_b',
+      albumTitle: 'Event B',
+      albumShareUrl: 'https://photos.app.goo.gl/event-b',
+    });
+    createQueuedSession(store, 2_000);
+    expect(await queue.processOneNow()).toBe(true);
+    expect(delivery.createRequests[1]?.googlePhotosAlbumId).toBeNull();
+  });
 });
 
 function createQueuedSession(store: TestStore, now: number): StoredUploadJob {
@@ -214,6 +251,7 @@ function createQueuedSession(store: TestStore, now: number): StoredUploadJob {
 
 class TransientDelivery implements DeliveryClient {
   uploadTimes: number[] = [];
+  createRequests: CreateUploadRequest[] = [];
   permanent = false;
 
   constructor(private failuresRemaining: number) {}
@@ -234,7 +272,8 @@ class TransientDelivery implements DeliveryClient {
     return Promise.resolve();
   }
 
-  createUpload(): Promise<CreateUploadResponse> {
+  createUpload(request: CreateUploadRequest): Promise<CreateUploadResponse> {
+    this.createRequests.push(request);
     return Promise.resolve({
       photoSessionId: '22222222-2222-4222-8222-222222222222',
       publicToken: PUBLIC_TOKEN,

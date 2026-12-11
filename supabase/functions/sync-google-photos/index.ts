@@ -1,18 +1,18 @@
 import { errorResponse, jsonResponse, requestId } from '../_shared/http.ts';
-import { createAdminClient } from '../_shared/supabase.ts';
+import { type AdminClient, createAdminClient } from '../_shared/supabase.ts';
 import { readUploadedBytes } from '../confirm-upload/index.ts';
 import {
   addMediaItemToAlbum,
-  createAlbumInGooglePhotos,
   refreshGoogleAccessToken,
   uploadBytesToGooglePhotos,
 } from '../_shared/google_photos.ts';
 
-type ClaimedJob = {
+export type ClaimedJob = {
   id: string;
   session_id: string;
   storage_object_path: string;
   storage_backend: 'supabase' | 'r2';
+  album_id: string | null;
   attempt_count: number;
 };
 
@@ -26,10 +26,36 @@ type GoogleConfigRow = {
   enabled: boolean;
 };
 
+export type SyncQueueDependencies = {
+  readUploadedBytes: typeof readUploadedBytes;
+  refreshGoogleAccessToken: typeof refreshGoogleAccessToken;
+  uploadBytesToGooglePhotos: typeof uploadBytesToGooglePhotos;
+  addMediaItemToAlbum: typeof addMediaItemToAlbum;
+  getEnv: (key: string) => string | undefined;
+};
+
+const DEFAULT_SYNC_DEPS: SyncQueueDependencies = {
+  readUploadedBytes,
+  refreshGoogleAccessToken,
+  uploadBytesToGooglePhotos,
+  addMediaItemToAlbum,
+  getEnv: (key) => Deno.env.get(key),
+};
+
 export async function processGooglePhotosSyncQueue(
-  admin = createAdminClient(),
+  admin: AdminClient = createAdminClient(),
+  deps: Partial<SyncQueueDependencies> = {},
 ): Promise<{ processed: number; succeeded: number; failed: number }> {
-  // 1. Check if Google Photos sync is configured and enabled
+  const resolved: SyncQueueDependencies = {
+    readUploadedBytes: deps.readUploadedBytes ?? DEFAULT_SYNC_DEPS.readUploadedBytes,
+    refreshGoogleAccessToken:
+      deps.refreshGoogleAccessToken ?? DEFAULT_SYNC_DEPS.refreshGoogleAccessToken,
+    uploadBytesToGooglePhotos:
+      deps.uploadBytesToGooglePhotos ?? DEFAULT_SYNC_DEPS.uploadBytesToGooglePhotos,
+    addMediaItemToAlbum: deps.addMediaItemToAlbum ?? DEFAULT_SYNC_DEPS.addMediaItemToAlbum,
+    getEnv: deps.getEnv ?? DEFAULT_SYNC_DEPS.getEnv,
+  };
+
   const { data: configData, error: configError } = await admin
     .from('google_photos_config')
     .select('*')
@@ -41,11 +67,7 @@ export async function processGooglePhotosSyncQueue(
   }
 
   const config = configData as GoogleConfigRow;
-  if (!config.enabled) {
-    return { processed: 0, succeeded: 0, failed: 0 };
-  }
 
-  // 2. Claim batch of pending jobs
   const { data: claimedData, error: claimError } = await admin.rpc('claim_google_photos_sync', {
     p_batch_size: 5,
     p_lease_seconds: 60,
@@ -59,14 +81,17 @@ export async function processGooglePhotosSyncQueue(
   let succeeded = 0;
   let failed = 0;
 
-  // Obtain access token (or mock token if in test environment)
-  const clientId = Deno.env.get('GOOGLE_CLIENT_ID') || 'mock_client_id';
-  const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET') || 'mock_client_secret';
+  const clientId = resolved.getEnv('GOOGLE_CLIENT_ID') || 'mock_client_id';
+  const clientSecret = resolved.getEnv('GOOGLE_CLIENT_SECRET') || 'mock_client_secret';
   let accessToken = 'mock_access_token';
 
   if (config.refresh_token_encrypted && clientId !== 'mock_client_id') {
     try {
-      accessToken = await refreshGoogleAccessToken(clientId, clientSecret, config.refresh_token_encrypted);
+      accessToken = await resolved.refreshGoogleAccessToken(
+        clientId,
+        clientSecret,
+        config.refresh_token_encrypted,
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to refresh token';
       for (const job of jobs) {
@@ -79,7 +104,8 @@ export async function processGooglePhotosSyncQueue(
       return { processed: jobs.length, succeeded: 0, failed: jobs.length };
     }
   } else if (!config.refresh_token_encrypted && clientId !== 'mock_client_id') {
-    const missingTokenMsg = 'Google account is missing offline sync authorization. Please authorize Google in Kiosk Admin.';
+    const missingTokenMsg =
+      'Google account is missing offline sync authorization. Please authorize Google in Kiosk Admin.';
     for (const job of jobs) {
       await admin.rpc('fail_google_photos_sync', {
         p_job_id: job.id,
@@ -90,43 +116,35 @@ export async function processGooglePhotosSyncQueue(
     return { processed: jobs.length, succeeded: 0, failed: jobs.length };
   }
 
-  // If album is not set yet, automatically create default shared album
-  let activeAlbumId = config.album_id;
-  if (!activeAlbumId && clientId !== 'mock_client_id' && accessToken !== 'mock_access_token') {
-    try {
-      const created = await createAlbumInGooglePhotos(
-        accessToken,
-        config.album_title || 'M.A.T. Photobooth Live Stream',
-      );
-      activeAlbumId = created.albumId;
-      await admin
-        .from('google_photos_config')
-        .update({
-          album_id: created.albumId,
-          album_title: created.albumTitle,
-          album_share_url: created.shareUrl,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', 1);
-    } catch {
-      // Fallback
-    }
-  }
-
-  // 3. Process each claimed job
   for (const job of jobs) {
     try {
-      const jpegBytes = await readUploadedBytes(admin, {
+      const targetAlbumId = job.album_id?.trim() || config.album_id?.trim() || null;
+      if (!targetAlbumId) {
+        const backoffSec = Math.min(300, 15 * Math.pow(2, Math.max(0, job.attempt_count - 1)));
+        await admin.rpc('fail_google_photos_sync', {
+          p_job_id: job.id,
+          p_error_message: 'No target Google Photos album configured for this photo.',
+          p_backoff_seconds: backoffSec,
+        });
+        failed++;
+        continue;
+      }
+
+      const jpegBytes = await resolved.readUploadedBytes(admin, {
         storage_backend: job.storage_backend,
         storage_object_path: job.storage_object_path,
         content_type: 'image/jpeg',
       });
 
       const fileName = `photostrip_${job.session_id.slice(0, 8)}.jpg`;
-      const uploadToken = await uploadBytesToGooglePhotos(accessToken, jpegBytes, fileName);
-      const mediaId = await addMediaItemToAlbum(
+      const uploadToken = await resolved.uploadBytesToGooglePhotos(
         accessToken,
-        activeAlbumId,
+        jpegBytes,
+        fileName,
+      );
+      const mediaId = await resolved.addMediaItemToAlbum(
+        accessToken,
+        targetAlbumId,
         uploadToken,
         `M.A.T. Photobooth - Session ${job.session_id}`,
       );

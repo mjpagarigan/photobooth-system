@@ -86,3 +86,47 @@ Deno.test('confirm and public routes accept only their exact token contracts', (
   assertEquals(parseWithSchema(PublicPhotoTokenSchema, { token }), { token });
   assertThrows(() => parseWithSchema(PublicPhotoTokenSchema, { token, action: 'resolve' }));
 });
+
+Deno.test('create upload schema validates tri-state googlePhotosAlbumId', () => {
+  const base = {
+    action: 'create' as const,
+    clientSessionId: uuid,
+    contentType: 'image/jpeg' as const,
+    byteSize: 1_500_000,
+    sha256: 'a'.repeat(64),
+    width: 1200,
+    height: 3600,
+    googleFormsUrl: null,
+  };
+
+  const omitted = parseWithSchema(CreateOrResumeUploadSchema, base);
+  assertEquals(omitted.action === 'create' ? omitted.googlePhotosAlbumId : 'wrong', undefined);
+
+  const disabled = parseWithSchema(CreateOrResumeUploadSchema, {
+    ...base,
+    googlePhotosAlbumId: null,
+  });
+  assertEquals(disabled.action === 'create' ? disabled.googlePhotosAlbumId : 'wrong', null);
+
+  const explicit = parseWithSchema(CreateOrResumeUploadSchema, {
+    ...base,
+    googlePhotosAlbumId: '  album_event_a  ',
+  });
+  assertEquals(
+    explicit.action === 'create' ? explicit.googlePhotosAlbumId : 'wrong',
+    'album_event_a',
+  );
+
+  assertThrows(() =>
+    parseWithSchema(CreateOrResumeUploadSchema, { ...base, googlePhotosAlbumId: '' })
+  );
+  assertThrows(() =>
+    parseWithSchema(CreateOrResumeUploadSchema, { ...base, googlePhotosAlbumId: '   ' })
+  );
+  assertThrows(() =>
+    parseWithSchema(CreateOrResumeUploadSchema, { ...base, googlePhotosAlbumId: 'album\nid' })
+  );
+  assertThrows(() =>
+    parseWithSchema(CreateOrResumeUploadSchema, { ...base, googlePhotosAlbumId: 'a'.repeat(256) })
+  );
+});

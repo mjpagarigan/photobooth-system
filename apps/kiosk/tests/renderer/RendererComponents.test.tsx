@@ -1274,6 +1274,93 @@ describe('AdminSettings', () => {
     );
     expect(screen.getByText('TLS certificate configured')).toHaveClass('certificate-state--ok');
   });
+
+  it('preserves locally picked Google Photos album and toggle across status polls while updating shared email and stats', async () => {
+    const user = userEvent.setup();
+    const getGooglePhotosStatus = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        config: {
+          connectedEmail: 'shared@example.org',
+          albumId: 'other_laptop_album',
+          albumTitle: 'Other Laptop Album',
+          albumShareUrl: 'https://photos.app.goo.gl/other',
+          enabled: false,
+        },
+        stats: { syncedCount: 4, pendingCount: 1, failedCount: 0, lastSyncedAt: null },
+        hasRefreshToken: true,
+        hasCredentials: true,
+      },
+    });
+    const listGooglePhotosAlbums = vi.fn().mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: 'album_laptop_b',
+          title: 'Laptop B Gala',
+          shareUrl: 'https://photos.app.goo.gl/laptop-b',
+        },
+      ],
+    });
+    const previousBridge = window.graceBooth;
+    window.graceBooth = {
+      admin: {
+        getGooglePhotosStatus,
+        listGooglePhotosAlbums,
+      },
+    } as unknown as NonNullable<typeof window.graceBooth>;
+
+    try {
+      render(<AdminSettingsScreen {...props} />);
+
+      expect(await screen.findByText('shared@example.org')).toBeVisible();
+      expect(screen.getByText('4')).toBeVisible();
+
+      const syncSwitch = screen.getByRole('switch', {
+        name: /enable google photos live sync/i,
+      });
+      await user.click(syncSwitch);
+      expect(syncSwitch).toHaveAttribute('aria-checked', 'true');
+
+      await user.click(screen.getByRole('button', { name: /browse my google albums/i }));
+      await user.click(await screen.findByRole('button', { name: /laptop b gala/i }));
+      expect(screen.getByText(/active target album \(this laptop\):/i)).toHaveTextContent(
+        'Laptop B Gala',
+      );
+
+      getGooglePhotosStatus.mockResolvedValueOnce({
+        ok: true,
+        data: {
+          config: {
+            connectedEmail: 'updated-shared@example.org',
+            albumId: 'remote_clobber_album',
+            albumTitle: 'Remote Clobber Album',
+            albumShareUrl: 'https://photos.app.goo.gl/clobber',
+            enabled: false,
+          },
+          stats: { syncedCount: 9, pendingCount: 0, failedCount: 0, lastSyncedAt: null },
+          hasRefreshToken: true,
+          hasCredentials: true,
+        },
+      });
+
+      await user.click(screen.getByRole('button', { name: /check auth status/i }));
+
+      expect(await screen.findByText('updated-shared@example.org')).toBeVisible();
+      expect(screen.getByText('9')).toBeVisible();
+      expect(syncSwitch).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByText(/active target album \(this laptop\):/i)).toHaveTextContent(
+        'Laptop B Gala',
+      );
+      expect(screen.queryByText('Remote Clobber Album')).not.toBeInTheDocument();
+    } finally {
+      if (previousBridge === undefined) {
+        delete window.graceBooth;
+      } else {
+        window.graceBooth = previousBridge;
+      }
+    }
+  });
 });
 
 describe('FrameImportDialog', () => {

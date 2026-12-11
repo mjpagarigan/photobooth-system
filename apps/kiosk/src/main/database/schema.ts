@@ -112,6 +112,7 @@ export const sessions = sqliteTable('sessions', {
     .notNull()
     .default('per_shot'),
   collageAssetId: text('collage_asset_id'),
+  googlePhotosAlbumId: text('google_photos_album_id'),
   cloudPhotoSessionId: text('cloud_photo_session_id'),
   publicSecretRef: text('public_secret_ref'),
   readyAt: integer('ready_at'),

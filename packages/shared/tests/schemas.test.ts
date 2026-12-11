@@ -52,6 +52,42 @@ describe('shared boundary schemas', () => {
     );
   });
 
+  it('validates tri-state googlePhotosAlbumId on CreateUploadRequest', () => {
+    const base = {
+      action: 'create' as const,
+      clientSessionId: 'cda39163-9036-4acd-ae10-0c08fdb39022',
+      contentType: 'image/jpeg' as const,
+      byteSize: 1_500_000,
+      sha256: 'a'.repeat(64),
+      width: 1200,
+      height: 3600,
+      googleFormsUrl: null,
+    };
+
+    expect(CreateUploadRequestSchema.parse(base).googlePhotosAlbumId).toBeUndefined();
+    expect(
+      CreateUploadRequestSchema.parse({ ...base, googlePhotosAlbumId: null }).googlePhotosAlbumId,
+    ).toBeNull();
+    expect(
+      CreateUploadRequestSchema.parse({ ...base, googlePhotosAlbumId: '  album_event_a  ' })
+        .googlePhotosAlbumId,
+    ).toBe('album_event_a');
+
+    expect(() => CreateUploadRequestSchema.parse({ ...base, googlePhotosAlbumId: '' })).toThrow();
+    expect(() =>
+      CreateUploadRequestSchema.parse({ ...base, googlePhotosAlbumId: '   ' }),
+    ).toThrow();
+    expect(() =>
+      CreateUploadRequestSchema.parse({ ...base, googlePhotosAlbumId: 'album\nid' }),
+    ).toThrow();
+    expect(() =>
+      CreateUploadRequestSchema.parse({ ...base, googlePhotosAlbumId: 'album\rid' }),
+    ).toThrow();
+    expect(() =>
+      CreateUploadRequestSchema.parse({ ...base, googlePhotosAlbumId: 'a'.repeat(256) }),
+    ).toThrow();
+  });
+
   it('accepts exactly three normalized slots', () => {
     expect(FrameLayoutSchema.parse(slots)).toHaveLength(3);
     expect(() => FrameLayoutSchema.parse([...slots.slice(0, 2), slots[0]])).toThrow();

@@ -155,6 +155,7 @@ export type StoredSession = {
   captureCountdownSeconds: number;
   captureReviewMode: CaptureReviewMode;
   collageAssetId: string | null;
+  googlePhotosAlbumId: string | null;
   cloudPhotoSessionId: string | null;
   publicSecretRef: string | null;
   readyAt: number | null;
@@ -217,7 +218,7 @@ const SETTINGS_SELECT = `
 const SESSION_SELECT = `
   SELECT id, state, capture_round, capture_count, required_shot_count, selected_option, selected_frame_id,
     capture_countdown_seconds, capture_review_mode,
-    collage_asset_id, cloud_photo_session_id, public_secret_ref, ready_at, expires_at,
+    collage_asset_id, google_photos_album_id, cloud_photo_session_id, public_secret_ref, ready_at, expires_at,
     last_error_code, last_error_message, created_at, updated_at, completed_at,
     retention_anchor_at, cleanup_state, cleanup_started_at
   FROM sessions
@@ -920,13 +921,17 @@ export class LocalRepository {
     return this.database.raw.transaction(() => {
       const current = this.requireSession(asset.sessionId);
       const next = reduceSessionState(current.state, 'processing_complete');
+      const settings = this.getSettings();
+      const trimmedAlbumId = settings.googlePhotosAlbumId?.trim() ?? '';
+      const targetAlbumId =
+        settings.googlePhotosEnabled && trimmedAlbumId.length > 0 ? trimmedAlbumId : null;
       this.insertAsset(asset);
       const transition = this.database.raw
         .prepare(
-          `UPDATE sessions SET state = 'pending_upload', collage_asset_id = ?, updated_at = ?
+          `UPDATE sessions SET state = 'pending_upload', collage_asset_id = ?, google_photos_album_id = ?, updated_at = ?
           WHERE id = ? AND state = 'processing'`,
         )
-        .run(asset.id, now, asset.sessionId);
+        .run(asset.id, targetAlbumId, now, asset.sessionId);
       if (transition.changes !== 1) {
         throw new AppError('state_conflict', 'The collage could not be queued safely.');
       }
@@ -1745,6 +1750,7 @@ function mapSession(row: Record<string, unknown>): StoredSession {
       row.capture_review_mode ?? DEFAULT_CAPTURE_REVIEW_MODE,
     ),
     collageAssetId: nullableString(row.collage_asset_id),
+    googlePhotosAlbumId: nullableString(row.google_photos_album_id),
     cloudPhotoSessionId: nullableString(row.cloud_photo_session_id),
     publicSecretRef: nullableString(row.public_secret_ref),
     readyAt: nullableNumber(row.ready_at),

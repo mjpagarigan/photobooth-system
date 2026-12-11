@@ -46,13 +46,16 @@ export type DeliveryClient = {
     request: AuthorizePhotoRepairRequest,
   ): Promise<AuthorizePhotoRepairResponse>;
   confirmPhotoRepair(request: ConfirmPhotoRepairRequest): Promise<ConfirmUploadResponse>;
-  getGooglePhotosStatus?(): Promise<GooglePhotosStatus>;
+  getGooglePhotosStatus?(albumId?: string | null): Promise<GooglePhotosStatus>;
   saveGooglePhotosConfig?(config: GooglePhotosConfig): Promise<void>;
   createGooglePhotosAlbum?(title: string): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
   listGooglePhotosAlbums?(): Promise<{ id: string; title: string; shareUrl?: string }[]>;
   resolveGooglePhotosAlbum?(shareUrl: string): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
   syncGooglePhotosNow?(): Promise<{ processed: number; succeeded: number; failed: number }>;
-  testGooglePhotosUpload?(): Promise<{ success: boolean; message: string }>;
+  testGooglePhotosUpload?(
+    albumId?: string | null,
+    albumTitle?: string | null,
+  ): Promise<{ success: boolean; message: string }>;
   disconnectGooglePhotos?(): Promise<void>;
   health(): Promise<{ healthy: boolean; code: string | null; message: string }>;
 };
@@ -277,8 +280,11 @@ export class SupabaseDeliveryClient implements DeliveryClient {
     return ConfirmUploadResponseSchema.parse(await this.invokeFunction('repair-photo', request));
   }
 
-  async getGooglePhotosStatus(): Promise<GooglePhotosStatus> {
-    const res = await this.invokeFunction('google-photos-auth', { action: 'get-status' });
+  async getGooglePhotosStatus(albumId?: string | null): Promise<GooglePhotosStatus> {
+    const res = await this.invokeFunction('google-photos-auth', {
+      action: 'get-status',
+      albumId: albumId ?? null,
+    });
     return GooglePhotosStatusSchema.parse(res);
   }
 
@@ -332,9 +338,14 @@ export class SupabaseDeliveryClient implements DeliveryClient {
     return res.data;
   }
 
-  async testGooglePhotosUpload(): Promise<{ success: boolean; message: string }> {
+  async testGooglePhotosUpload(
+    albumId?: string | null,
+    albumTitle?: string | null,
+  ): Promise<{ success: boolean; message: string }> {
     const res = (await this.invokeFunction('google-photos-auth', {
       action: 'test-upload',
+      albumId: albumId ?? null,
+      albumTitle: albumTitle ?? null,
     })) as {
       ok: boolean;
       data: { success: boolean; message: string };

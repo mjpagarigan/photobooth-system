@@ -31,6 +31,13 @@ const RecruitmentButtonTextSchema = z
   .refine((value) => !/[\r\n]/u.test(value), 'Invalid button label')
   .default('Join a ministry');
 
+const GooglePhotosAlbumIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .refine((value) => !/[\r\n]/u.test(value), 'Invalid Google Photos album ID.');
+
 const CreateUploadSchema = z
   .object({
     action: z.literal('create'),
@@ -45,6 +52,7 @@ const CreateUploadSchema = z
     // Deliberately lenient: naming must never reject an upload. The handler parses this
     // defensively and falls back to the current UTC time when absent or malformed.
     capturedAt: z.string().max(64).optional(),
+    googlePhotosAlbumId: GooglePhotosAlbumIdSchema.nullable().optional(),
   })
   .strict();
 

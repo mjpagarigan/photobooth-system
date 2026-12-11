@@ -198,11 +198,7 @@ export function AdminSettings({
     try {
       const res = await bridge.admin.getGooglePhotosStatus();
       if (res.ok) {
-        setGooglePhotosEnabled(res.data.config.enabled);
         setGooglePhotosEmail(res.data.config.connectedEmail ?? '');
-        setGooglePhotosShareUrl(res.data.config.albumShareUrl ?? '');
-        setGooglePhotosAlbumTitle(res.data.config.albumTitle ?? '');
-        setGooglePhotosAlbumId(res.data.config.albumId ?? '');
         setGoogleStats(res.data.stats);
         setHasRefreshToken(res.data.hasRefreshToken);
         setHasCredentials(res.data.hasCredentials);
@@ -220,11 +216,7 @@ export function AdminSettings({
       try {
         const res = await bridge.admin.getGooglePhotosStatus();
         if (res.ok && mounted) {
-          setGooglePhotosEnabled(res.data.config.enabled);
           setGooglePhotosEmail(res.data.config.connectedEmail ?? '');
-          setGooglePhotosShareUrl(res.data.config.albumShareUrl ?? '');
-          setGooglePhotosAlbumTitle(res.data.config.albumTitle ?? '');
-          setGooglePhotosAlbumId(res.data.config.albumId ?? '');
           setGoogleStats(res.data.stats);
           setHasRefreshToken(res.data.hasRefreshToken);
           setHasCredentials(res.data.hasCredentials);
@@ -398,8 +390,32 @@ export function AdminSettings({
   const handleTestGoogleUpload = async () => {
     const bridge = window.graceBooth;
     if (!bridge?.admin.testGooglePhotosUpload) return;
+    const selectedAlbumId = googlePhotosAlbumId.trim();
+    if (!selectedAlbumId) {
+      setGoogleFeedback(
+        'Select or create a Google Photos album on this laptop before running a test upload.',
+      );
+      return;
+    }
     setGoogleFeedback('Sending test photo to Google Photos...');
     try {
+      const unsavedSelection =
+        selectedAlbumId !== (settings.googlePhotos.albumId ?? '') ||
+        googlePhotosAlbumTitle.trim() !== (settings.googlePhotos.albumTitle ?? '');
+      if (unsavedSelection) {
+        const saved = await bridge.admin.saveGooglePhotosConfig({
+          enabled: googlePhotosEnabled,
+          connectedEmail: googlePhotosEmail.trim() || null,
+          albumId: selectedAlbumId,
+          albumTitle: googlePhotosAlbumTitle.trim() || null,
+          albumShareUrl: googlePhotosShareUrl.trim() || null,
+        });
+        if (!saved.ok) {
+          setGoogleFeedback(`Could not save target album before testing: ${saved.error.message}`);
+          return;
+        }
+        onRefresh();
+      }
       const res = await bridge.admin.testGooglePhotosUpload();
       if (res.ok) {
         setGoogleFeedback(res.data.message);
@@ -1028,7 +1044,10 @@ export function AdminSettings({
                   <label className="switch-row">
                     <span>
                       <strong>Enable Google Photos live sync</strong>
-                      <small>Send completed photos to the configured shared album.</small>
+                      <small>
+                        Applies to this laptop only. Completed photos upload to this laptop&apos;s
+                        target album.
+                      </small>
                     </span>
                     <Switch
                       checked={googlePhotosEnabled}
@@ -1037,55 +1056,68 @@ export function AdminSettings({
                   </label>
                 </Field>
 
-                <label>Google Account Authorization</label>
-                <div className="two-field-grid">
-                  {googlePhotosEmail ? (
-                    <div className="google-account-chip">
-                      <CheckCircle aria-hidden="true" />
-                      <span>{googlePhotosEmail}</span>
-                    </div>
-                  ) : (
-                    <Button
-                      icon={<Cloud aria-hidden="true" weight="bold" />}
-                      onClick={handleConnectGoogleOAuth}
-                      type="button"
-                      variant="secondary"
-                    >
-                      Authorize Google Account
-                    </Button>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                {googlePhotosEnabled && !googlePhotosAlbumId.trim() ? (
+                  <Alert variant="warning" style={{ marginTop: '0.25rem' }}>
+                    Live sync is enabled on this laptop, but no target album is selected yet. Create
+                    or pick an album below so new photos sync.
+                  </Alert>
+                ) : null}
+
+                <Field name="google-account-auth">
+                  <FieldLabel>Google Account Authorization</FieldLabel>
+                  <div className="two-field-grid">
                     {googlePhotosEmail ? (
-                      <>
-                        <Button
-                          icon={<Trash aria-hidden="true" weight="bold" />}
-                          onClick={handleDisconnectGoogle}
-                          type="button"
-                          variant="secondary"
-                        >
-                          Disconnect
-                        </Button>
-                        {!hasRefreshToken ? (
+                      <div className="google-account-chip">
+                        <CheckCircle aria-hidden="true" />
+                        <span>{googlePhotosEmail}</span>
+                      </div>
+                    ) : (
+                      <Button
+                        icon={<Cloud aria-hidden="true" weight="bold" />}
+                        onClick={handleConnectGoogleOAuth}
+                        type="button"
+                        variant="secondary"
+                      >
+                        Authorize Google Account
+                      </Button>
+                    )}
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      {googlePhotosEmail ? (
+                        <>
                           <Button
-                            icon={<Cloud aria-hidden="true" weight="bold" />}
-                            onClick={handleConnectGoogleOAuth}
+                            icon={<Trash aria-hidden="true" weight="bold" />}
+                            onClick={handleDisconnectGoogle}
                             type="button"
+                            variant="secondary"
                           >
-                            Re-authorize
+                            Disconnect
                           </Button>
-                        ) : null}
-                      </>
-                    ) : null}
-                    <Button
-                      icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
-                      onClick={fetchGoogleStatus}
-                      type="button"
-                      variant="secondary"
-                    >
-                      Check Auth Status
-                    </Button>
+                          {!hasRefreshToken ? (
+                            <Button
+                              icon={<Cloud aria-hidden="true" weight="bold" />}
+                              onClick={handleConnectGoogleOAuth}
+                              type="button"
+                            >
+                              Re-authorize
+                            </Button>
+                          ) : null}
+                        </>
+                      ) : null}
+                      <Button
+                        icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
+                        onClick={fetchGoogleStatus}
+                        type="button"
+                        variant="secondary"
+                      >
+                        Check Auth Status
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                  <FieldDescription>
+                    Shared across all booths using this cloud account. Disconnecting revokes sync
+                    for every booth.
+                  </FieldDescription>
+                </Field>
 
                 {!hasCredentials ? (
                   <Alert variant="error" style={{ marginTop: '0.5rem' }}>
@@ -1194,7 +1226,7 @@ export function AdminSettings({
                   <div className="info-banner" style={{ marginTop: '0.75rem' }}>
                     <CheckCircle aria-hidden="true" weight="bold" />
                     <span>
-                      Active Target Album: <strong>{googlePhotosAlbumTitle}</strong>
+                      Active Target Album (this laptop): <strong>{googlePhotosAlbumTitle}</strong>
                     </span>
                   </div>
                 ) : null}

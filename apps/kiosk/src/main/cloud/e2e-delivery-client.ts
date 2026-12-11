@@ -118,7 +118,8 @@ export class E2eDeliveryClient implements DeliveryClient {
     return this.confirmUpload();
   }
 
-  getGooglePhotosStatus(): Promise<GooglePhotosStatus> {
+  getGooglePhotosStatus(albumId?: string | null): Promise<GooglePhotosStatus> {
+    void albumId;
     return Promise.resolve({
       config: {
         connectedEmail: 'booth-operator@example.com',
@@ -177,7 +178,12 @@ export class E2eDeliveryClient implements DeliveryClient {
     return Promise.resolve({ processed: 1, succeeded: 1, failed: 0 });
   }
 
-  testGooglePhotosUpload(): Promise<{ success: boolean; message: string }> {
+  testGooglePhotosUpload(
+    albumId?: string | null,
+    albumTitle?: string | null,
+  ): Promise<{ success: boolean; message: string }> {
+    void albumId;
+    void albumTitle;
     return Promise.resolve({
       success: true,
       message: 'E2E Google Photos test upload succeeded.',

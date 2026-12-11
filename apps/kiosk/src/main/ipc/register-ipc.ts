@@ -107,7 +107,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     try {
       if (dependencies.delivery.isConfigured()) {
         remoteStatus = dependencies.delivery.getGooglePhotosStatus
-          ? await dependencies.delivery.getGooglePhotosStatus()
+          ? await dependencies.delivery.getGooglePhotosStatus(localSettings.googlePhotosAlbumId)
           : null;
       }
     } catch {
@@ -115,24 +115,29 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     }
 
     if (remoteStatus) {
-      if (
-        remoteStatus.config.connectedEmail !== localSettings.googlePhotosEmail ||
-        remoteStatus.config.enabled !== localSettings.googlePhotosEnabled
-      ) {
+      if (remoteStatus.config.connectedEmail !== localSettings.googlePhotosEmail) {
         dependencies.repository.setGooglePhotosConfig(
           {
             connectedEmail: remoteStatus.config.connectedEmail,
-            albumId: remoteStatus.config.albumId ?? localSettings.googlePhotosAlbumId,
-            albumTitle: remoteStatus.config.albumTitle ?? localSettings.googlePhotosAlbumTitle,
-            albumShareUrl:
-              remoteStatus.config.albumShareUrl ?? localSettings.googlePhotosAlbumShareUrl,
-            enabled: remoteStatus.config.enabled,
+            albumId: localSettings.googlePhotosAlbumId,
+            albumTitle: localSettings.googlePhotosAlbumTitle,
+            albumShareUrl: localSettings.googlePhotosAlbumShareUrl,
+            enabled: localSettings.googlePhotosEnabled,
           },
           Date.now(),
           { bumpRevision: false },
         );
       }
-      return remoteStatus;
+      return {
+        ...remoteStatus,
+        config: {
+          connectedEmail: remoteStatus.config.connectedEmail,
+          albumId: localSettings.googlePhotosAlbumId,
+          albumTitle: localSettings.googlePhotosAlbumTitle,
+          albumShareUrl: localSettings.googlePhotosAlbumShareUrl,
+          enabled: localSettings.googlePhotosEnabled,
+        },
+      };
     }
 
     return {
@@ -154,7 +159,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     };
   });
 
-  register('admin:google-photos:save-config', async (event, input) => {
+  register('admin:google-photos:save-config', (event, input) => {
     requireAdmin(event);
     const config: GooglePhotosConfig = {
       connectedEmail: input.connectedEmail ?? null,
@@ -164,14 +169,6 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
       enabled: input.enabled ?? false,
     };
     dependencies.repository.setGooglePhotosConfig(config);
-    try {
-      if (dependencies.delivery.isConfigured()) {
-        if (dependencies.delivery.saveGooglePhotosConfig)
-          await dependencies.delivery.saveGooglePhotosConfig(config);
-      }
-    } catch {
-      // local save succeeded
-    }
     return config;
   });
 
@@ -246,10 +243,21 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
 
   register('admin:google-photos:test-upload', async (event) => {
     requireAdmin(event);
+    const localSettings = dependencies.repository.getSettings();
+    const albumId = localSettings.googlePhotosAlbumId?.trim() ?? '';
+    if (!albumId) {
+      return {
+        success: false,
+        message: 'Select or create a Google Photos album on this laptop before running a test upload.',
+      };
+    }
     try {
       if (dependencies.delivery.isConfigured()) {
         if (dependencies.delivery.testGooglePhotosUpload)
-          return await dependencies.delivery.testGooglePhotosUpload();
+          return await dependencies.delivery.testGooglePhotosUpload(
+            albumId,
+            localSettings.googlePhotosAlbumTitle,
+          );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to reach Google Photos';

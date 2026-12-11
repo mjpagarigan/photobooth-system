@@ -159,6 +159,60 @@ describe('Supabase delivery request compatibility', () => {
     expect(requestBody(fetchMock, 0)).toMatchObject({ width: 1_200, height: 3_600 });
     expect(requestBody(fetchMock, 1)).toMatchObject({ width: 1_200, height: 3_600 });
   });
+
+  it('forwards googlePhotosAlbumId on createUpload and per-laptop album targets on Google Photos status/test calls', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(CREATE_RESPONSE, 201))
+      .mockResolvedValueOnce(jsonResponse(CREATE_RESPONSE, 201))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            config: {
+              connectedEmail: 'shared@example.org',
+              albumId: null,
+              albumTitle: null,
+              albumShareUrl: null,
+              enabled: false,
+            },
+            stats: { syncedCount: 3, pendingCount: 1, failedCount: 0, lastSyncedAt: null },
+            hasRefreshToken: true,
+            hasCredentials: true,
+          },
+          200,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            ok: true,
+            data: { success: true, message: 'Uploaded to Event B' },
+          },
+          200,
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = createDeliveryClient();
+    await client.createUpload({ ...REQUEST, googlePhotosAlbumId: 'album_event_b' });
+    await client.createUpload({ ...REQUEST, googlePhotosAlbumId: null });
+    const status = await client.getGooglePhotosStatus('album_event_b');
+    const testResult = await client.testGooglePhotosUpload('album_event_b', 'Event B');
+
+    expect(requestBody(fetchMock, 0)).toMatchObject({ googlePhotosAlbumId: 'album_event_b' });
+    expect(requestBody(fetchMock, 1)).toMatchObject({ googlePhotosAlbumId: null });
+    expect(requestBody(fetchMock, 2)).toEqual({
+      action: 'get-status',
+      albumId: 'album_event_b',
+    });
+    expect(status.stats.syncedCount).toBe(3);
+    expect(requestBody(fetchMock, 3)).toEqual({
+      action: 'test-upload',
+      albumId: 'album_event_b',
+      albumTitle: 'Event B',
+    });
+    expect(testResult).toEqual({ success: true, message: 'Uploaded to Event B' });
+  });
 });
 
 function createDeliveryClient(): SupabaseDeliveryClient {

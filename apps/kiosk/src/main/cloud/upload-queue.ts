@@ -244,6 +244,7 @@ export class UploadQueue extends EventEmitter {
             googleFormsUrl: settings.googleFormsUrl,
             recruitmentButtonText: settings.recruitmentButtonText,
             capturedAt: new Date(session.createdAt).toISOString(),
+            googlePhotosAlbumId: session.googlePhotosAlbumId,
           }),
         );
         deliverySecret = {

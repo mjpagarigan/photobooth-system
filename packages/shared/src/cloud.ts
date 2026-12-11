@@ -8,6 +8,12 @@ import {
 
 export const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const PublicTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const GooglePhotosAlbumIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .refine((value) => !/[\r\n]/.test(value), 'Invalid Google Photos album ID.');
 
 export const CreateUploadRequestSchema = z
   .object({
@@ -22,6 +28,7 @@ export const CreateUploadRequestSchema = z
     recruitmentButtonText: RecruitmentButtonTextSchema.default(DEFAULT_RECRUITMENT_BUTTON_TEXT),
     /** ISO-8601 capture instant used to derive the human-readable cloud object name. */
     capturedAt: z.iso.datetime({ offset: true }).optional(),
+    googlePhotosAlbumId: GooglePhotosAlbumIdSchema.nullable().optional(),
   })
   .strict();
 export type CreateUploadRequest = z.infer<typeof CreateUploadRequestSchema>;

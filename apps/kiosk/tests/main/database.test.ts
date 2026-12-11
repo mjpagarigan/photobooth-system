@@ -340,6 +340,67 @@ describe('checked-in local migration', () => {
     expect(saved.revision).toBe(initial.revision + 1);
   });
 
+  it('snapshots googlePhotosAlbumId on saveCollageAndQueue and preserves it across album switches', () => {
+    store = createTestStore();
+
+    const queueSession = (now: number) => {
+      const sessionId = randomUUID();
+      store!.repository.createSession(sessionId, now);
+      store!.database.raw
+        .prepare("UPDATE sessions SET state = 'processing', capture_count = 3 WHERE id = ?")
+        .run(sessionId);
+      store!.repository.saveCollageAndQueue(
+        {
+          id: randomUUID(),
+          sessionId,
+          kind: 'collage',
+          retakeRound: 0,
+          shotNumber: null,
+          encryptedPath: `completed/${sessionId}.gbv`,
+          width: 1_200,
+          height: 3_600,
+          byteSize: 120,
+          sha256: 'a'.repeat(64),
+          createdAt: now,
+        },
+        randomUUID(),
+        now,
+      );
+      return sessionId;
+    };
+
+    store.repository.setGooglePhotosConfig({
+      enabled: true,
+      connectedEmail: 'shared@example.org',
+      albumId: '  album_event_a  ',
+      albumTitle: 'Event A',
+      albumShareUrl: 'https://photos.app.goo.gl/event-a',
+    });
+    const sessionA = queueSession(1_000);
+    expect(store.repository.requireSession(sessionA).googlePhotosAlbumId).toBe('album_event_a');
+
+    store.repository.setGooglePhotosConfig({
+      enabled: true,
+      connectedEmail: 'shared@example.org',
+      albumId: 'album_event_b',
+      albumTitle: 'Event B',
+      albumShareUrl: 'https://photos.app.goo.gl/event-b',
+    });
+    const sessionB = queueSession(2_000);
+    expect(store.repository.requireSession(sessionA).googlePhotosAlbumId).toBe('album_event_a');
+    expect(store.repository.requireSession(sessionB).googlePhotosAlbumId).toBe('album_event_b');
+
+    store.repository.setGooglePhotosConfig({
+      enabled: false,
+      connectedEmail: 'shared@example.org',
+      albumId: 'album_event_b',
+      albumTitle: 'Event B',
+      albumShareUrl: 'https://photos.app.goo.gl/event-b',
+    });
+    const sessionDisabled = queueSession(3_000);
+    expect(store.repository.requireSession(sessionDisabled).googlePhotosAlbumId).toBeNull();
+  });
+
   it('tracks non-destructive per-shot retake attempts and resolves only winning shots in listCurrentAssets', () => {
     store = createTestStore();
     const sessionId = randomUUID();

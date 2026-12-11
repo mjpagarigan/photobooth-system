@@ -257,6 +257,10 @@ export async function handler(request: Request): Promise<Response> {
     } | null = null;
     let insertError: { code?: string; message?: string } | null = null;
 
+    const googlePhotosSyncEnabled =
+      input.googlePhotosAlbumId === undefined ? null : input.googlePhotosAlbumId !== null;
+    const googlePhotosAlbumId = input.googlePhotosAlbumId ?? null;
+
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const result = await admin.rpc(
         'create_or_get_photo_session',
@@ -274,6 +278,8 @@ export async function handler(request: Request): Promise<Response> {
           p_image_height: input.height,
           p_google_forms_url: input.googleFormsUrl,
           p_recruitment_button_text: input.recruitmentButtonText,
+          p_google_photos_sync_enabled: googlePhotosSyncEnabled,
+          p_google_photos_album_id: googlePhotosAlbumId,
         },
       );
       insertError = result.error;
