@@ -168,6 +168,7 @@ export const BoothAuthSessionSchema = z
     refreshToken: z.string().default(''),
     expiresAt: z.number().int().positive(),
     userId: OpaqueIdSchema,
+    email: z.string().min(1).optional(),
   })
   .strict();
 export type BoothAuthSession = z.infer<typeof BoothAuthSessionSchema>;

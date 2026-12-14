@@ -1,8 +1,8 @@
-import type { CreateUploadRequest } from '@grace-booth/shared';
+import type { BoothAuthSession, CreateUploadRequest } from '@grace-booth/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CloudSessionStore } from '../../src/main/auth/cloud-session-store.js';
-import { SupabaseDeliveryClient } from '../../src/main/cloud/delivery-client.js';
+import { DeliveryFailure, SupabaseDeliveryClient } from '../../src/main/cloud/delivery-client.js';
 
 const REQUEST: CreateUploadRequest = {
   action: 'create',
@@ -213,26 +213,210 @@ describe('Supabase delivery request compatibility', () => {
     });
     expect(testResult).toEqual({ success: true, message: 'Uploaded to Event B' });
   });
+
+  it('deduplicates concurrent expired-token refreshes across health, Google Photos, and upload callers', async () => {
+    const sessions = createInMemorySessionStore({
+      accessToken: 'expired-jwt',
+      refreshToken: 'refresh-v1',
+      expiresAt: Math.floor(Date.now() / 1_000) - 120,
+      userId: '33333333-3333-4333-8333-333333333333',
+    });
+
+    let tokenRefreshCalls = 0;
+    let refreshV1Revoked = false;
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/auth/v1/token')) {
+        tokenRefreshCalls += 1;
+        const body =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as { refresh_token?: string })
+            : {};
+        if (body.refresh_token === 'refresh-v1' && !refreshV1Revoked) {
+          refreshV1Revoked = true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return jsonResponse(
+            {
+              access_token: 'access-v2',
+              refresh_token: 'refresh-v2',
+              expires_in: 3_600,
+              expires_at: Math.floor(Date.now() / 1_000) + 3_600,
+              token_type: 'bearer',
+              user: {
+                id: '33333333-3333-4333-8333-333333333333',
+                email: 'booth@example.org',
+              },
+            },
+            200,
+          );
+        }
+        return jsonResponse({ error: 'invalid_grant', error_description: 'Already Used' }, 400);
+      }
+
+      if (url.includes('/functions/v1/google-photos-auth')) {
+        const authHeader = new Headers(init?.headers).get('authorization');
+        if (authHeader !== 'Bearer access-v2') {
+          return jsonResponse({ error: 'Unauthorized' }, 401);
+        }
+        return jsonResponse(
+          {
+            config: {
+              connectedEmail: 'photos@example.org',
+              albumId: null,
+              albumTitle: null,
+              albumShareUrl: null,
+              enabled: false,
+            },
+            stats: { syncedCount: 0, pendingCount: 0, failedCount: 0, lastSyncedAt: null },
+            hasRefreshToken: true,
+            hasCredentials: true,
+          },
+          200,
+        );
+      }
+
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = createDeliveryClient(sessions.store);
+    const [health, status] = await Promise.all([
+      client.health(),
+      client.getGooglePhotosStatus(),
+      client.ensureAuthenticated(),
+    ]);
+
+    expect(tokenRefreshCalls).toBe(1);
+    expect(health.healthy).toBe(true);
+    expect(status.config.connectedEmail).toBe('photos@example.org');
+    expect(sessions.save).toHaveBeenCalledTimes(1);
+    expect(sessions.save).toHaveBeenCalledWith(
+      expect.objectContaining({ refreshToken: 'refresh-v2' }),
+    );
+  });
+
+  it('treats transient offline refresh errors as cloud_offline and recovers immediately once online', async () => {
+    const sessions = createInMemorySessionStore({
+      accessToken: 'expired-jwt',
+      refreshToken: 'refresh-v1',
+      expiresAt: Math.floor(Date.now() / 1_000) - 120,
+      userId: '33333333-3333-4333-8333-333333333333',
+    });
+
+    let online = false;
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
+      if (!url.includes('/auth/v1/token')) {
+        return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+      }
+      if (!online) {
+        return Promise.reject(new TypeError('fetch failed'));
+      }
+      return Promise.resolve(
+        jsonResponse(
+          {
+            access_token: 'access-v2',
+            refresh_token: 'refresh-v2',
+            expires_in: 3_600,
+            expires_at: Math.floor(Date.now() / 1_000) + 3_600,
+            token_type: 'bearer',
+            user: {
+              id: '33333333-3333-4333-8333-333333333333',
+              email: 'booth@example.org',
+            },
+          },
+          200,
+        ),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = createDeliveryClient(sessions.store);
+
+    const offlineHealth = await client.health();
+    expect(offlineHealth.healthy).toBe(false);
+    expect(offlineHealth.code).toBe('cloud_offline');
+
+    await expect(client.ensureAuthenticated()).rejects.toMatchObject({ kind: 'transient' });
+
+    online = true;
+    const onlineHealth = await client.health();
+    expect(onlineHealth.healthy).toBe(true);
+    expect(sessions.save).toHaveBeenCalledWith(
+      expect.objectContaining({ refreshToken: 'refresh-v2' }),
+    );
+  }, 35_000);
+
+  it('preserves Google Photos OAuth 401 errors instead of reporting booth cloud logout', async () => {
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/functions/v1/google-photos-auth')) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              error: {
+                code: 'google_auth_expired',
+                message: 'Google authentication failed: invalid_grant',
+                retryable: false,
+              },
+            },
+            401,
+          ),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = createDeliveryClient();
+    const rejection = await client
+      .createGooglePhotosAlbum('Event 2026')
+      .catch((error: unknown) => error);
+
+    expect(rejection).toBeInstanceOf(DeliveryFailure);
+    expect(rejection).toMatchObject({
+      code: 'google_auth_expired',
+      kind: 'permanent',
+    });
+  });
 });
 
-function createDeliveryClient(): SupabaseDeliveryClient {
-  const sessions = {
-    load: () => ({
+function createInMemorySessionStore(initial: BoothAuthSession | null) {
+  let current: BoothAuthSession | null = initial;
+  const load = vi.fn(() => current);
+  const save = vi.fn((next: BoothAuthSession) => {
+    current = next;
+  });
+  const clear = vi.fn(() => {
+    current = null;
+  });
+  const store = { load, save, clear } as unknown as CloudSessionStore;
+  return { store, load, save, clear };
+}
+
+function createDeliveryClient(sessions?: CloudSessionStore): SupabaseDeliveryClient {
+  const sessionStore =
+    sessions ??
+    createInMemorySessionStore({
       accessToken: 'test-access-token',
       refreshToken: '',
       expiresAt: Math.floor(Date.now() / 1_000) + 3_600,
       userId: '33333333-3333-4333-8333-333333333333',
-    }),
-    save: vi.fn(),
-    clear: vi.fn(),
-  } as unknown as CloudSessionStore;
+    }).store;
   return new SupabaseDeliveryClient(
     {
       url: 'https://project.example.test',
       publishableKey: 'test-publishable-key',
     },
-    sessions,
+    sessionStore,
   );
+}
+
+function requestUrl(input: string | URL | Request): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
 }
 
 function jsonResponse(body: unknown, status: number): Response {

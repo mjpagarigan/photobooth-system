@@ -31,7 +31,7 @@ export async function refreshGoogleAccessToken(
     const errText = await response.text().catch(() => '');
     throw new ApiError(
       response.status === 401 || response.status === 400 ? 401 : 503,
-      response.status === 401 || response.status === 400 ? 'unauthorized' : 'unavailable',
+      response.status === 401 || response.status === 400 ? 'google_auth_expired' : 'unavailable',
       `Google authentication failed: ${errText || response.statusText}`,
       response.status >= 500,
     );

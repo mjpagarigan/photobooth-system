@@ -42,15 +42,17 @@ export type DeliveryClient = {
   ): Promise<void>;
   confirmUpload(request: ConfirmUploadRequest): Promise<ConfirmUploadResponse>;
   checkPhotoAvailability(publicToken: string, publicPageOrigin: string): Promise<PhotoAvailability>;
-  authorizePhotoRepair(
-    request: AuthorizePhotoRepairRequest,
-  ): Promise<AuthorizePhotoRepairResponse>;
+  authorizePhotoRepair(request: AuthorizePhotoRepairRequest): Promise<AuthorizePhotoRepairResponse>;
   confirmPhotoRepair(request: ConfirmPhotoRepairRequest): Promise<ConfirmUploadResponse>;
   getGooglePhotosStatus?(albumId?: string | null): Promise<GooglePhotosStatus>;
   saveGooglePhotosConfig?(config: GooglePhotosConfig): Promise<void>;
-  createGooglePhotosAlbum?(title: string): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
+  createGooglePhotosAlbum?(
+    title: string,
+  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
   listGooglePhotosAlbums?(): Promise<{ id: string; title: string; shareUrl?: string }[]>;
-  resolveGooglePhotosAlbum?(shareUrl: string): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
+  resolveGooglePhotosAlbum?(
+    shareUrl: string,
+  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
   syncGooglePhotosNow?(): Promise<{ processed: number; succeeded: number; failed: number }>;
   testGooglePhotosUpload?(
     albumId?: string | null,
@@ -82,16 +84,21 @@ export type SupabaseDeliveryOptions = {
 export class SupabaseDeliveryClient implements DeliveryClient {
   private options: SupabaseDeliveryOptions;
   private client: SupabaseClient | null = null;
+  private refreshInFlight: Promise<string> | null = null;
+  private clientEpoch = 0;
 
   constructor(
     options: SupabaseDeliveryOptions,
     private readonly sessions: CloudSessionStore,
+    private readonly logger?: { warn(obj: unknown, msg: string): void },
   ) {
     this.options = { ...options };
     this.reconfigure(options);
   }
 
   reconfigure(options: SupabaseDeliveryOptions): void {
+    this.clientEpoch += 1;
+    this.refreshInFlight = null;
     this.options = { ...options };
     this.client =
       this.options.url && this.options.publishableKey
@@ -125,6 +132,8 @@ export class SupabaseDeliveryClient implements DeliveryClient {
         },
       );
     }
+    this.clientEpoch += 1;
+    this.refreshInFlight = null;
     const expiresAt =
       data.session.expires_at ?? Math.floor(Date.now() / 1_000) + data.session.expires_in;
     this.sessions.save(
@@ -133,6 +142,7 @@ export class SupabaseDeliveryClient implements DeliveryClient {
         refreshToken: data.session.refresh_token,
         expiresAt,
         userId: data.user.id,
+        email: data.user.email ?? email,
       }),
     );
   }
@@ -363,7 +373,14 @@ export class SupabaseDeliveryClient implements DeliveryClient {
     try {
       await this.requireAccessToken();
       return { healthy: true, code: null, message: 'Cloud authentication is ready.' };
-    } catch {
+    } catch (error) {
+      if (error instanceof DeliveryFailure && error.kind === 'transient') {
+        return { healthy: false, code: 'cloud_offline', message: error.safeMessage };
+      }
+      if (error instanceof DeliveryFailure && error.kind === 'auth') {
+        return { healthy: false, code: error.code, message: error.safeMessage };
+      }
+      this.logger?.warn({ reason: 'cloud_health_error' }, 'unexpected cloud health check error');
       return {
         healthy: false,
         code: 'cloud_auth_required',
@@ -400,7 +417,20 @@ export class SupabaseDeliveryClient implements DeliveryClient {
     }
     const responseBody = await response.json().catch(() => null);
     if (!response.ok) {
+      const serverError = functionErrorFromResponse(responseBody);
       if (response.status === 401 || response.status === 403) {
+        if (
+          serverError.code === 'google_auth_expired' ||
+          (name === 'google-photos-auth' &&
+            serverError.message?.toLowerCase().includes('google authentication failed'))
+        ) {
+          throw new DeliveryFailure(
+            'permanent',
+            'google_auth_expired',
+            serverError.message ??
+              'Google Photos authorization expired. Re-authorize Google Photos in Settings.',
+          );
+        }
         throw new DeliveryFailure(
           'auth',
           'cloud_auth_required',
@@ -408,7 +438,6 @@ export class SupabaseDeliveryClient implements DeliveryClient {
         );
       }
       const transient = response.status === 429 || response.status >= 500;
-      const serverError = functionErrorFromResponse(responseBody);
       const serverCode =
         serverError.code ?? (transient ? 'cloud_unavailable' : 'cloud_request_rejected');
 
@@ -435,9 +464,26 @@ export class SupabaseDeliveryClient implements DeliveryClient {
     return this.client;
   }
 
+  private loadStoredSession() {
+    try {
+      return this.sessions.load();
+    } catch (error) {
+      this.logger?.warn(
+        { reason: 'cloud_session_unreadable' },
+        'cloud session could not be loaded',
+      );
+      throw new DeliveryFailure(
+        'auth',
+        'cloud_auth_required',
+        'Connect the dedicated booth cloud account.',
+        { cause: error },
+      );
+    }
+  }
+
   private async requireAccessToken(): Promise<string> {
-    const client = this.requireClient();
-    const stored = this.sessions.load();
+    this.requireClient();
+    const stored = this.loadStoredSession();
     if (!stored) {
       throw new DeliveryFailure(
         'auth',
@@ -446,31 +492,140 @@ export class SupabaseDeliveryClient implements DeliveryClient {
       );
     }
     if (stored.expiresAt > Math.floor(Date.now() / 1_000) + 60) return stored.accessToken;
+    if (!stored.refreshToken) return stored.accessToken;
+    if (this.refreshInFlight) return this.refreshInFlight;
 
-    if (!stored.refreshToken) {
+    const epoch = this.clientEpoch;
+    const promise = this.refreshStoredSession(epoch);
+    this.refreshInFlight = promise;
+    try {
+      return await promise;
+    } finally {
+      if (this.refreshInFlight === promise) {
+        this.refreshInFlight = null;
+      }
+    }
+  }
+
+  private async refreshStoredSession(epoch: number): Promise<string> {
+    const stored = this.loadStoredSession();
+    if (!stored) {
+      throw new DeliveryFailure(
+        'auth',
+        'cloud_auth_required',
+        'Connect the dedicated booth cloud account.',
+      );
+    }
+    if (stored.expiresAt > Math.floor(Date.now() / 1_000) + 60 || !stored.refreshToken) {
       return stored.accessToken;
     }
 
-    const { data, error } = await client.auth.refreshSession({
-      refresh_token: stored.refreshToken,
-    });
-    if (error || !data.session || !data.user) {
+    const url = this.options.url;
+    const publishableKey = this.options.publishableKey;
+    if (!url || !publishableKey) {
+      throw new DeliveryFailure('auth', 'cloud_unconfigured', 'Cloud delivery is not configured.');
+    }
+
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        `${url.replace(/\/$/, '')}/auth/v1/token?grant_type=refresh_token`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: publishableKey,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ refresh_token: stored.refreshToken }),
+        },
+      );
+    } catch (error) {
+      this.logger?.warn({ reason: 'cloud_network_error' }, 'cloud session refresh unreachable');
+      throw new DeliveryFailure(
+        'transient',
+        'cloud_network_error',
+        'Cloud is temporarily unreachable. The booth stays signed in and will reconnect automatically.',
+        { cause: error },
+      );
+    }
+
+    if (!response.ok) {
+      if (response.status === 408 || response.status === 429 || response.status >= 500) {
+        this.logger?.warn(
+          { reason: 'cloud_unavailable', status: response.status },
+          'cloud session refresh unavailable',
+        );
+        throw new DeliveryFailure(
+          'transient',
+          'cloud_unavailable',
+          'Cloud is temporarily unavailable. The booth stays signed in and will reconnect automatically.',
+        );
+      }
+      this.logger?.warn(
+        { reason: 'cloud_auth_expired', status: response.status },
+        'cloud session refresh rejected',
+      );
       throw new DeliveryFailure(
         'auth',
         'cloud_auth_expired',
         'Reconnect the dedicated booth cloud account.',
-        { cause: error ?? undefined },
       );
     }
+
+    const payload = (await response.json().catch(() => null)) as {
+      access_token?: unknown;
+      refresh_token?: unknown;
+      expires_at?: unknown;
+      expires_in?: unknown;
+      user?: { id?: unknown; email?: unknown };
+    } | null;
+    if (typeof payload?.access_token !== 'string' || payload.access_token.length === 0) {
+      this.logger?.warn(
+        { reason: 'cloud_refresh_invalid_payload' },
+        'cloud session refresh returned invalid payload',
+      );
+      throw new DeliveryFailure(
+        'transient',
+        'cloud_unavailable',
+        'Cloud returned an invalid session response. The booth will retry automatically.',
+      );
+    }
+
     const expiresAt =
-      data.session.expires_at ?? Math.floor(Date.now() / 1_000) + data.session.expires_in;
+      typeof payload.expires_at === 'number' && Number.isFinite(payload.expires_at)
+        ? Math.floor(payload.expires_at)
+        : Math.floor(Date.now() / 1_000) +
+          (typeof payload.expires_in === 'number' && Number.isFinite(payload.expires_in)
+            ? Math.floor(payload.expires_in)
+            : 3_600);
     const refreshed = BoothAuthSessionSchema.parse({
-      accessToken: data.session.access_token,
-      refreshToken: data.session.refresh_token || stored.refreshToken,
+      accessToken: payload.access_token,
+      refreshToken:
+        typeof payload.refresh_token === 'string' && payload.refresh_token.length > 0
+          ? payload.refresh_token
+          : stored.refreshToken,
       expiresAt,
-      userId: data.user.id,
+      userId: typeof payload.user?.id === 'string' ? payload.user.id : stored.userId,
+      ...(typeof payload.user?.email === 'string' && payload.user.email.length > 0
+        ? { email: payload.user.email }
+        : stored.email
+          ? { email: stored.email }
+          : {}),
     });
-    this.sessions.save(refreshed);
+
+    if (this.clientEpoch === epoch) {
+      try {
+        this.sessions.save(refreshed);
+      } catch (error) {
+        this.logger?.warn({ reason: 'cloud_session_save_failed' }, 'cloud session save failed');
+        throw new DeliveryFailure(
+          'transient',
+          'cloud_session_save_failed',
+          'Could not persist the refreshed cloud session locally.',
+          { cause: error },
+        );
+      }
+    }
     return refreshed.accessToken;
   }
 }
