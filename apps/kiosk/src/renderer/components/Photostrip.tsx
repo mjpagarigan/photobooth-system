@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 
 import type { FrameSlot, FrameSummary } from '@grace-booth/shared';
 
+import { RetryImage } from './DeliveryImage';
 import { PhotoSlot } from './PhotoSlot';
 
 export type PhotostripFrame = Pick<FrameSummary, 'height' | 'mediaUrl' | 'slots' | 'width'>;
@@ -32,7 +33,7 @@ export function Photostrip(props: PhotostripProps) {
   if (props.variant === 'collage') {
     return (
       <div className="photostrip photostrip--collage" data-media-fit="intrinsic">
-        <img
+        <RetryImage
           className="photostrip__collage"
           src={props.collageUrl}
           alt={props.label}

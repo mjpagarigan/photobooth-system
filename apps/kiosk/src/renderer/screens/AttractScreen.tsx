@@ -44,8 +44,7 @@ export function AttractScreen({
     if (active === null || active === document.body) startButtonRef.current?.focus();
   }, [busy, canStart]);
 
-  const shotWord =
-    shotCount !== undefined ? (SHOT_WORDS[shotCount] ?? String(shotCount)) : null;
+  const shotWord = shotCount !== undefined ? (SHOT_WORDS[shotCount] ?? String(shotCount)) : null;
   const stripSlotCount =
     shotCount === undefined || shotCount === 3
       ? 3
@@ -133,7 +132,7 @@ export function AttractScreen({
       </section>
 
       <footer className="attract-footer">
-        Photos stay private. Scan the QR code at the end to download yours.
+        Scan your QR code to download. Today’s photos and codes are also visible in Recent.
       </footer>
     </main>
   );

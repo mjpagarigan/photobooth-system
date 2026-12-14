@@ -1484,6 +1484,7 @@ export function App() {
                 </section>
               ) : (
                 <AdminSettings
+                  printerHealth={printerHealth}
                   key={`${adminSettings.activeFrame?.id ?? 'no-frame'}:${adminSettings.revision}`}
                   busy={adminBusy}
                   error={adminError}

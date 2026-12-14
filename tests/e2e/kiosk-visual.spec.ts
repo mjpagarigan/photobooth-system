@@ -285,7 +285,7 @@ test('operator settings keep section spacing, desktop upload columns, and jump l
   await page.setViewportSize({ width: 1_366, height: 768 });
   await page.goto('/?visual=admin-settings');
 
-  const overview = page.getByRole('region', { name: 'Overview' });
+  const overview = page.getByRole('region', { name: 'Overview', exact: true });
   await expect(overview).toBeVisible();
   expect(
     await page
@@ -352,7 +352,7 @@ test('recent photos dialog stays within the kiosk viewport and owns its scroll',
   });
 });
 
-test('frame inspector groups preserve Fluent spacing', async ({ page }) => {
+test('frame inspector groups keep controls separated', async ({ page }) => {
   await page.setViewportSize({ width: 1_366, height: 768 });
   await page.goto('/?visual=admin-frame');
   const panel = page.locator('.slot-tabs [role="tabpanel"]');
@@ -533,6 +533,7 @@ test('camera setup is a bounded, structured dialog', async ({ page }) => {
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(720);
   await expect(page.locator('.camera-source-card')).toHaveCount(4);
   await expect(page.locator('.camera-preview-box')).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Camera zoom' })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Close' })).toBeFocused();
 });
 
@@ -716,3 +717,62 @@ async function expectNoPageOverflow(page: import('@playwright/test').Page): Prom
   expect(layout.bodyHeight).toBeLessThanOrEqual(layout.viewportHeight);
   expect(layout.documentHeight).toBeLessThanOrEqual(layout.viewportHeight);
 }
+
+test('both displays recover from a broken QR without starting another session', async ({
+  page,
+}) => {
+  for (const url of ['/?visual=final', '/?view=qr-station&visual=qr-station-active']) {
+    await page.goto(url);
+    const qr = page.getByRole('img', { name: /QR code for/i });
+    await expect(page.getByRole('heading', { name: /all set/i })).toBeVisible();
+    await qr.evaluate((el: HTMLImageElement) => {
+      el.src = 'data:image/png;base64,AA==';
+    });
+    await expect(page.getByRole('alert')).toHaveText('QR code unavailable');
+    await expect(page.getByRole('heading', { name: /all set/i })).toHaveCount(0);
+    const retry = page.getByRole('button', { name: 'Retry code' });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await retry.click();
+    await expect(page.getByRole('heading', { name: /all set/i })).toBeVisible();
+    expect(await qr.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  }
+});
+
+test('touch controls stay large enough in guest and operator workflows', async ({ page }) => {
+  for (const [state, selector] of [
+    ['review', '.review-layouts__all'],
+    ['admin-frame', '.frame-library__controls button, .slot-tabs [role="tab"]'],
+    [
+      'admin-settings',
+      '.account-jump a, .admin-nav button, [data-testid="printer-settings"] button',
+    ],
+    ['camera-setup', '.camera-setup-dialog button:not([role="switch"]):not([role="radio"])'],
+  ] as const) {
+    await page.goto('/?visual=' + state);
+    const controls = page.locator(selector);
+    await expect(controls.first()).toBeVisible();
+    const small = await controls.evaluateAll((els) =>
+      els
+        .filter((el) => {
+          const box = el.getBoundingClientRect();
+          return box.width && Math.min(box.width, box.height) < 43.9;
+        })
+        .map((el) => el.getAttribute('aria-label') ?? el.textContent),
+    );
+    expect(small, state).toEqual([]);
+  }
+});
+
+test('a failed frame preview blocks approval until the preview is restored', async ({ page }) => {
+  await page.goto('/?visual=review');
+  const image = page.locator('.review-stage .photostrip__artwork');
+  await image.evaluate((el: HTMLImageElement) => {
+    el.src = 'data:image/png;base64,AA==';
+  });
+  const accept = page.getByRole('button', { name: 'Use these photos' });
+  await expect(accept).toBeDisabled();
+  await page.getByRole('button', { name: 'Retry preview' }).click();
+  await expect(image).toHaveJSProperty('complete', true);
+  expect(await image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  await expect(accept).toBeEnabled();
+});

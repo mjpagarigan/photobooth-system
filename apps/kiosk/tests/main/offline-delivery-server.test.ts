@@ -84,6 +84,12 @@ describe('Offline Delivery Server', () => {
       const csp = res.headers.get('content-security-policy');
       expect(csp).toContain("img-src 'self'");
       expect(csp).toContain(expectedScriptSrc);
+      if (expectedScriptSrc.includes('nonce-')) {
+        const nonce = /<script nonce="([^"]+)">/.exec(html)?.[1] ?? '';
+        expect(nonce).toBeTruthy();
+        expect(csp).toContain("script-src 'nonce-" + nonce + "'");
+        expect(html).toContain('id="retry"');
+      }
 
       expect(html).toContain('M.A.T. Photobooth');
       expect(html).toContain('Local Wi-Fi');
@@ -101,14 +107,14 @@ describe('Offline Delivery Server', () => {
     const pageRes = await fetch(`http://127.0.0.1:${port}/photo/${token}`);
     expect(pageRes.status).toBe(200);
     const readyHtml = await pageRes.text();
-    assertAppleHtmlContract(pageRes, readyHtml, "script-src 'none'");
+    assertAppleHtmlContract(pageRes, readyHtml, "script-src 'nonce-");
     expect(readyHtml).toContain(`/photo/${token}/image`);
     expect(readyHtml).toContain('download="mat-photobooth-keepsake.jpg"');
 
     const hashRes = await fetch(`http://127.0.0.1:${port}/photo`);
     expect(hashRes.status).toBe(200);
     const hashHtml = await hashRes.text();
-    assertAppleHtmlContract(hashRes, hashHtml, "script-src 'unsafe-inline'");
+    assertAppleHtmlContract(hashRes, hashHtml, "script-src 'nonce-");
     expect(hashHtml).toContain('Opening your keepsake.');
     expect(hashHtml).toContain('We could not open this photo.');
     expect(hashHtml).toContain('role="alert"');
@@ -125,6 +131,7 @@ describe('Offline Delivery Server', () => {
     const imgRes = await fetch(`http://127.0.0.1:${port}/photo/${token}/image`);
     expect(imgRes.status).toBe(200);
     expect(imgRes.headers.get('content-type')).toBe('image/jpeg');
+    expect(imgRes.headers.get('cache-control')).toBe('private, no-store');
     expect(imgRes.headers.get('x-content-type-options')).toBe('nosniff');
     const bytes = Buffer.from(await imgRes.arrayBuffer());
     expect(bytes).toEqual(jpegBytes);

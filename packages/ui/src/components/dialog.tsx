@@ -58,7 +58,7 @@ export const DialogPopup = forwardRef<HTMLDivElement, DialogPopupProps>(function
             <BaseDialog.Close
               aria-label="Close dialog"
               className={cn(
-                'absolute top-5 right-5 z-10 grid size-10 cursor-pointer place-items-center rounded-full border-0 bg-transparent transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
+                'absolute top-5 right-5 z-10 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-transparent transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
                 tone === 'dark'
                   ? 'text-[#a1a1a6] hover:bg-[#2c2c2e] hover:text-white active:bg-[#3a3a3c]'
                   : 'text-[#424245] hover:bg-[#f5f5f7] active:bg-[#e8e8ed]',

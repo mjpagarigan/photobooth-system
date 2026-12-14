@@ -56,7 +56,7 @@ export const TabsTab = forwardRef<HTMLButtonElement, TabsTabProps>(function Tabs
           ? 'rounded-[8px] border-0 bg-transparent px-3 py-1.5 font-medium text-[#424245] hover:text-[#1d1d1f] data-active:bg-white data-active:font-semibold data-active:text-[#1d1d1f] data-active:shadow-[var(--shadow-2)]'
           : 'rounded-t-[6px] px-4 py-2 font-semibold text-[#636366] hover:bg-[#f5f5f7] hover:text-[#1d1d1f] active:bg-[#e8e8ed] data-active:text-[#1d1d1f] after:absolute after:bottom-0 after:left-2 after:right-2 after:h-[2px] after:rounded-full after:bg-transparent data-active:after:bg-primary',
         size === 'sm' && 'px-3 py-1.5 text-xs',
-        size === 'default' && 'px-4 py-2 text-sm min-h-[40px]',
+        size === 'default' && 'px-4 py-2 text-sm min-h-[44px]',
         size === 'lg' && 'px-6 py-2.5 text-base min-h-[44px]',
         className,
       )}

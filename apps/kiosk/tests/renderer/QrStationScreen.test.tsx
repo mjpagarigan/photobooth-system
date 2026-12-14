@@ -106,6 +106,11 @@ describe('QrStationScreen', () => {
       expect(screen.getByTestId('qr-station-active')).toBeInTheDocument();
     });
 
+    fireEvent.error(screen.getByAltText(/qr code for photo download/i));
+    expect(screen.queryByText(/scan to take/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/clears in/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry code' }));
+    fireEvent.load(screen.getByAltText(/qr code for photo download/i));
     expect(
       screen.getByRole('heading', { name: /you’re all set\. scan to take it home\./i }),
     ).toBeInTheDocument();
@@ -522,6 +527,7 @@ describe('QrStationScreen', () => {
     await screen.findByTestId('qr-station-active');
     expect(screen.getByText('Holding while printing')).toBeVisible();
     expect(screen.queryByText(/clears in/i)).not.toBeInTheDocument();
+    fireEvent.load(screen.getByAltText(/qr code for photo download/i));
     expect(
       screen.getByText('Local Wi-Fi · Connect your phone to the booth Wi-Fi, then scan'),
     ).toBeVisible();
@@ -611,6 +617,7 @@ describe('QrStationScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Finish offline' }));
     expect(mockBridge.qrStation.finishOffline.mock.calls).toEqual([[sessionId]]);
     expect(await screen.findByTestId('qr-station-active')).toBeVisible();
+    fireEvent.load(screen.getByAltText(/qr code for photo download/i));
     expect(
       screen.getByText('Local Wi-Fi · Connect your phone to the booth Wi-Fi, then scan'),
     ).toBeVisible();

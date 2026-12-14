@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { GalleryItem, GraceBoothBridge, QrStationState } from '@grace-booth/shared';
 
+import { useDeliveryImage } from '../hooks/useDeliveryImage';
 import { Photostrip } from '../components/Photostrip';
 import { PrinterIndicator } from '../components/Printing';
 import { SessionPrintStatus } from '../components/SessionPrintStatus';
@@ -32,6 +33,7 @@ const DEFAULT_QR_STATE: QrStationState = {
 export function QrStationScreen(): React.ReactElement {
   const [stationState, setStationState] = useState<QrStationState>(DEFAULT_QR_STATE);
   const printerHealth = usePrinterHealth();
+  const qr = useDeliveryImage(stationState.qrImageUrl ?? '', 'QR code for photo download');
   const [secondsRemaining, setSecondsRemaining] = useState<number>(45);
   const [dismissing, setDismissing] = useState(false);
   const [recoveryAction, setRecoveryAction] = useState<'retry' | 'offline' | null>(null);
@@ -340,20 +342,27 @@ export function QrStationScreen(): React.ReactElement {
         </section>
         <section className="qr-station__panel" aria-labelledby="qr-station-title">
           <h1 id="qr-station-title" data-screen-heading tabIndex={-1}>
-            You’re all set. <span>Scan to take it home.</span>
+            {qr.state === 'ready' ? (
+              <>
+                You’re all set. <span>Scan to take it home.</span>
+              </>
+            ) : qr.state === 'failed' ? (
+              'Let’s try again.'
+            ) : (
+              'Preparing your code…'
+            )}
           </h1>
-          {isOfflineDelivery ? (
-            <p className="qr-station__delivery" data-delivery-mode="offline">
-              <WifiHigh aria-hidden="true" size={20} weight="bold" />
-              <span>Local Wi-Fi · Connect your phone to the booth Wi-Fi, then scan</span>
-            </p>
-          ) : (
-            <p data-delivery-mode="cloud">Available for 30 days</p>
-          )}
+          {qr.state === 'ready' &&
+            (isOfflineDelivery ? (
+              <p className="qr-station__delivery" data-delivery-mode="offline">
+                <WifiHigh aria-hidden="true" size={20} weight="bold" />
+                <span>Local Wi-Fi · Connect your phone to the booth Wi-Fi, then scan</span>
+              </p>
+            ) : (
+              <p data-delivery-mode="cloud">Available for 30 days</p>
+            ))}
           <SessionPrintStatus status={stationState.printStatus} tone="dark" />
-          <div className="qr-station__code">
-            <img src={stationState.qrImageUrl} alt="QR code for photo download" draggable="false" />
-          </div>
+          <div className="qr-station__code">{qr.image}</div>
           <Button
             className="button--station-done"
             loading={dismissing}

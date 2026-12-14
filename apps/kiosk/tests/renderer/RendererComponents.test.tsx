@@ -581,7 +581,7 @@ describe('guest screen components', () => {
         canAccept
         canRetake={false}
         captureUrls={['/a.jpg']}
-        frames={[landscapeFrame]}
+        frames={[landscapeFrame, { ...landscapeFrame, id: FRAME_2.id, name: FRAME_2.name }]}
         onAccept={() => undefined}
         onRetake={() => undefined}
       />,
@@ -652,8 +652,9 @@ describe('guest screen components', () => {
         onRetake={() => undefined}
       />,
     );
-    await user.click(screen.getByRole('button', { name: /all layouts \(1\)/i }));
-    expect(screen.getByText(/choose from all 1 frame for your keepsake\./i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /all layouts/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/pick a layout/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Photo captured')).toBeVisible();
   });
 
   it('renders one preview per stored frame and supports keyboard-only walkthrough', async () => {
@@ -751,9 +752,15 @@ describe('guest screen components', () => {
     const { rerender } = render(
       <FinalQrScreen collageUrl="/collage.jpg" onDone={() => undefined} qrImageUrl="/qr.png" />,
     );
+    const qr = screen.getByAltText(/QR code for your private photo download/i);
+    expect(screen.queryByText('Ready to download')).not.toBeInTheDocument();
+    fireEvent.error(qr);
+    expect(screen.getByRole('alert')).toHaveTextContent('QR code unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry code' }));
+    fireEvent.load(screen.getByAltText(/QR code for your private photo download/i));
     expect(screen.getByText('Ready to download')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Available for 30 days' })).toBeVisible();
-    expect(screen.getByText('Private link, just for you')).toBeVisible();
+    expect(screen.getByText('Anyone with this code can download')).toBeVisible();
 
     rerender(
       <FinalQrScreen
@@ -880,6 +887,14 @@ describe('FrameEditor', () => {
     onMoveFrame: vi.fn(),
     status: null,
   };
+
+  it('offers recovery when the frame artwork fails to load', () => {
+    render(<FrameEditor {...baseProps} frames={[FRAME]} onSave={vi.fn()} />);
+    fireEvent.error(screen.getByAltText('Current transparent frame overlay'));
+    expect(screen.getByRole('button', { name: 'Save configuration' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
+    expect(screen.getByAltText('Current transparent frame overlay')).toBeInTheDocument();
+  });
 
   it('contains a 16:9 frame inside the available viewer without cropping or stretching', () => {
     expect(fitFrameWithin(1000, 700, 1920, 1080)).toEqual({ width: 1000, height: 562.5 });
@@ -1129,6 +1144,25 @@ describe('AdminSettings', () => {
     onSaveSettings: vi.fn(),
     settings: SETTINGS,
   };
+
+  it('includes an offline printer in the overview and avoids guessing margins', () => {
+    render(
+      <AdminSettingsScreen
+        {...props}
+        printerHealth={{
+          status: 'offline',
+          message: 'Printer offline.',
+          queuedCount: 0,
+          attentionCount: 0,
+          printerName: 'Photo printer',
+          checkedAt: 1,
+        }}
+      />,
+    );
+    expect(screen.getByText('2 systems need attention')).toBeVisible();
+    expect(screen.getByText('Printer offline.')).toBeVisible();
+    expect(screen.getByText(/Choose a printer to check paper sizes/)).toBeInTheDocument();
+  });
 
   it('validates LAN port range before saving', async () => {
     const user = userEvent.setup();
@@ -1514,7 +1548,9 @@ describe('empty frame library states', () => {
         status="Frame deleted from the library."
       />,
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('Only transparent PNG frames are supported.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Only transparent PNG frames are supported.',
+    );
     expect(screen.getByRole('status')).toHaveTextContent('Frame deleted from the library.');
     expect(screen.getByText(/add a frame to begin configuring/i)).toBeVisible();
   });

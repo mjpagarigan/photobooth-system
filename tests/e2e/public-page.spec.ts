@@ -162,3 +162,42 @@ test('rejects a malformed fragment locally and remains usable on a phone viewpor
     fullPage: true,
   });
 });
+
+test('a broken preview can be retried and a tall strip keeps Download in reach on phones', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await installReadyApi(page);
+  const strip = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 1200;
+    return canvas.toDataURL('image/jpeg').split(',')[1]!;
+  });
+  let broken = true;
+  await page.route('**/photo/image', async (route) => {
+    await route.fulfill({
+      contentType: 'image/jpeg',
+      body: broken ? Buffer.from([255, 216, 255, 217]) : Buffer.from(strip, 'base64'),
+    });
+  });
+  await page.goto('/photo#' + TOKEN);
+  const download = page.getByRole('button', { name: 'Download photo' });
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(download).toHaveCount(0);
+  broken = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [844, 390],
+    [568, 320],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(download).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  const result = page.waitForEvent('download');
+  await download.click();
+  expect((await result).suggestedFilename()).toBe('mat-photobooth-keepsake.jpg');
+});

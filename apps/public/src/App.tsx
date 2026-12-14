@@ -26,6 +26,19 @@ type DownloadState = 'idle' | 'working' | 'saved' | 'error';
 
 const DOWNLOAD_REVOKE_DELAY_MS = 60_000;
 
+async function decodedPhotoUrl(blob: Blob): Promise<string> {
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+    return url;
+  } catch {
+    URL.revokeObjectURL(url);
+    throw new PhotoApiError('The photo could not be displayed. Try loading it again.', true);
+  }
+}
+
 function PageFrame({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <div className="page-frame">
@@ -99,7 +112,9 @@ function ReadyView({
   token,
   details,
   imageUrl,
+  onImageError,
 }: {
+  onImageError: () => void;
   token: string;
   details: ResolvedPhoto;
   imageUrl: string;
@@ -134,8 +149,11 @@ function ReadyView({
     setDownloadState('working');
     try {
       const blob = await fetchPhotoDownload(token);
-      if (!isMountedRef.current) return;
-      const url = URL.createObjectURL(blob);
+      const url = await decodedPhotoUrl(blob);
+      if (!isMountedRef.current) {
+        URL.revokeObjectURL(url);
+        return;
+      }
       const link = document.createElement('a');
       link.href = url;
       link.download = 'mat-photobooth-keepsake.jpg';
@@ -162,7 +180,7 @@ function ReadyView({
         You’re all set. <span>Here’s your keepsake.</span>
       </h1>
       <section className="photo-card" aria-label="Your finished photo">
-        <img src={imageUrl} alt="M.A.T. Photobooth finished event collage" />
+        <img onError={onImageError} src={imageUrl} alt="M.A.T. Photobooth finished event collage" />
       </section>
       <div className="action-stack">
         <Button
@@ -235,8 +253,11 @@ export function App(): React.JSX.Element {
       try {
         const details = await resolvePhoto(token, abortController.signal);
         const image = await fetchPhotoImage(token, abortController.signal);
-        if (abortController.signal.aborted) return;
-        objectUrl = URL.createObjectURL(image);
+        objectUrl = await decodedPhotoUrl(image);
+        if (abortController.signal.aborted) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
         setView({ kind: 'ready', details, imageUrl: objectUrl });
       } catch (error) {
         if (abortController.signal.aborted) return;
@@ -276,7 +297,18 @@ export function App(): React.JSX.Element {
         <ErrorView message={view.message} retryable={view.retryable} onRetry={retry} />
       ) : null}
       {view.kind === 'ready' ? (
-        <ReadyView token={token ?? ''} details={view.details} imageUrl={view.imageUrl} />
+        <ReadyView
+          onImageError={() =>
+            setView({
+              kind: 'error',
+              message: 'The photo could not be displayed. Try loading it again.',
+              retryable: true,
+            })
+          }
+          token={token ?? ''}
+          details={view.details}
+          imageUrl={view.imageUrl}
+        />
       ) : null}
     </PageFrame>
   );

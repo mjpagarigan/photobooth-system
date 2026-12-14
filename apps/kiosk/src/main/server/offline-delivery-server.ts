@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { LocalRepository, StoredAsset, StoredSession } from '../database/repositories.js';
 import type { PhotoVault } from '../storage/photo-vault.js';
@@ -15,24 +16,6 @@ const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'private, no-store',
-};
-
-const SECURITY_HEADERS: Record<OfflinePageState['kind'], Readonly<Record<string, string>>> = {
-  ready: {
-    ...BASE_SECURITY_HEADERS,
-    'Content-Security-Policy':
-      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  },
-  'not-found': {
-    ...BASE_SECURITY_HEADERS,
-    'Content-Security-Policy':
-      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  },
-  hash: {
-    ...BASE_SECURITY_HEADERS,
-    'Content-Security-Policy':
-      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  },
 };
 
 const OFFLINE_PAGE_CSS = `:root {
@@ -124,7 +107,7 @@ h1 {
   color: #1d1d1f;
 }
 h1 span {
-  color: #86868b;
+  color: #636366;
 }
 .lead {
   margin: 0;
@@ -170,6 +153,8 @@ h1 span {
   gap: 10px;
 }
 .download-btn {
+  border: 0;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -244,6 +229,30 @@ h1 span {
   line-height: 1.45;
   color: #636366;
 }
+
+@media (max-width: 540px) and (max-height: 720px), (max-height: 540px) {
+  .page-frame {padding-top:max(12px,env(safe-area-inset-top));}
+  .site-header {margin-bottom:10px;}
+  .photo-layout, .state-panel {gap:12px;}
+  #state-ready:not([hidden]) h1 {font-size:24px;}
+  #state-ready:not([hidden]) h1 span {display:none;}
+  .photo-card {padding:12px;}
+  .photo-card img {max-height: min(62dvh, max(140px, calc(100dvh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom))));}
+}
+@media (orientation:landscape) and (min-width: 560px) and (max-height: 540px) {
+  .page-frame {width:min(100%,850px);}
+  #state-ready:not([hidden]) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(224px,0.9fr);
+    align-items:center;
+    column-gap:24px;
+  }
+  #state-ready:not([hidden]) h1 {align-self:end;}
+  #state-ready:not([hidden]) .photo-card {grid-area:1 / 1 / 3 / 2;}
+  .photo-card img {max-height: max(140px,calc(100dvh - 102px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));}
+  .action-stack {align-self:start;}
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
@@ -264,7 +273,7 @@ h1 span {
 
 const ALERT_ICON_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12.5"/><circle cx="12" cy="16" r="0.75" fill="currentColor" stroke="none"/></svg>`;
 
-function renderOfflinePage(state: OfflinePageState): string {
+function renderOfflinePage(state: OfflinePageState, nonce: string): string {
   const title =
     state.kind === 'not-found'
       ? 'M.A.T. Photobooth · Photo Not Found'
@@ -273,20 +282,7 @@ function renderOfflinePage(state: OfflinePageState): string {
   let body: string;
   let script = '';
 
-  if (state.kind === 'ready') {
-    const safeToken = encodeURIComponent(state.token);
-    const imageUrl = `/photo/${safeToken}/image`;
-    body = `<main class="photo-layout" data-state="ready">
-      <h1>You're all set. <span>Here's your keepsake.</span></h1>
-      <section class="photo-card" aria-label="Your finished photo">
-        <img src="${imageUrl}" alt="M.A.T. Photobooth finished event collage" />
-      </section>
-      <div class="action-stack">
-        <a href="${imageUrl}?download=1" download="mat-photobooth-keepsake.jpg" class="download-btn">Download photo</a>
-        <p class="mobile-save-hint">On iPhone or iPad, touch and hold the photo to save it to Photos.</p>
-      </div>
-    </main>`;
-  } else if (state.kind === 'not-found') {
+  if (state.kind === 'not-found') {
     body = `<main class="photo-layout" data-state="error">
       <section class="error-card" role="alert" aria-live="polite" aria-labelledby="error-title">
         <div class="error-badge" aria-hidden="true">${ALERT_ICON_SVG}</div>
@@ -308,7 +304,7 @@ function renderOfflinePage(state: OfflinePageState): string {
       <div id="state-ready" class="state-panel" hidden>
         <h1>You're all set. <span>Here's your keepsake.</span></h1>
         <section class="photo-card" aria-label="Your finished photo">
-          <img id="photo-img" alt="M.A.T. Photobooth finished event collage" />
+          <img id="photo-img" data-source="${state.kind === 'ready' ? '/photo/' + encodeURIComponent(state.token) + '/image' : ''}" alt="M.A.T. Photobooth finished event collage" />
         </section>
         <div class="action-stack">
           <a id="download-link" href="#" download="mat-photobooth-keepsake.jpg" class="download-btn">Download photo</a>
@@ -318,11 +314,12 @@ function renderOfflinePage(state: OfflinePageState): string {
       <section id="state-error" class="error-card" role="alert" aria-live="polite" aria-labelledby="error-title" hidden>
         <div class="error-badge" aria-hidden="true">${ALERT_ICON_SVG}</div>
         <h1 id="error-title">We could not open this photo.</h1>
+        <button type="button" class="download-btn" id="retry" hidden>Try again</button>
         <p id="error-message" class="error-message">This photo may have expired or is not available on this booth.</p>
         <p class="muted-copy">Check that the whole QR link opened and that your device is connected to the booth Wi-Fi.</p>
       </section>
     </main>`;
-    script = `<script>
+    script = `<script nonce="${nonce}">
     (function () {
       var hash = window.location.hash.replace(/^#/, '').trim();
       var params = new URLSearchParams(window.location.search);
@@ -346,12 +343,21 @@ function renderOfflinePage(state: OfflinePageState): string {
         statusLive.textContent = 'We could not open this photo.';
       }
 
-      if (!token || !/^[a-zA-Z0-9_-]+$/.test(token)) {
+      if (!img.dataset.source && (!token || !/^[a-zA-Z0-9_-]+$/.test(token))) {
         showError('This photo link is incomplete or invalid.');
         return;
       }
 
-      var imageUrl = '/photo/' + encodeURIComponent(token) + '/image';
+      var imageUrl = img.dataset.source || '/photo/' + encodeURIComponent(token) + '/image';
+      var retry = document.getElementById('retry');
+      retry.addEventListener('click', function () {
+        main.dataset.state = 'loading';
+        main.setAttribute('aria-busy', 'true');
+        statusLive.textContent = 'Opening your keepsake.';
+        errorPanel.hidden = true;
+        loadingPanel.hidden = false;
+        img.src = imageUrl + '?retry=' + Date.now();
+      });
       img.addEventListener('load', function () {
         main.dataset.state = 'ready';
         main.removeAttribute('aria-busy');
@@ -362,6 +368,7 @@ function renderOfflinePage(state: OfflinePageState): string {
         statusLive.textContent = "You're all set. Here's your keepsake.";
       });
       img.addEventListener('error', function () {
+        retry.hidden = false;
         showError('This photo may have expired or is not available on this booth.');
       });
       img.src = imageUrl;
@@ -520,7 +527,7 @@ export class OfflineDeliveryServer {
       const headers: Record<string, string | number> = {
         'Content-Type': 'image/jpeg',
         'Content-Length': bytes.byteLength,
-        'Cache-Control': 'private, max-age=86400',
+        'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
       };
@@ -536,11 +543,17 @@ export class OfflineDeliveryServer {
   }
 
   private sendHtmlPage(res: ServerResponse, statusCode: number, state: OfflinePageState): void {
+    const nonce = state.kind === 'not-found' ? '' : randomBytes(18).toString('base64');
+    const scriptSource = nonce ? "'nonce-" + nonce + "'" : "'none'";
     res.writeHead(statusCode, {
       'Content-Type': 'text/html; charset=utf-8',
-      ...SECURITY_HEADERS[state.kind],
+      ...BASE_SECURITY_HEADERS,
+      'Content-Security-Policy':
+        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src " +
+        scriptSource +
+        "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     });
-    res.end(renderOfflinePage(state));
+    res.end(renderOfflinePage(state, nonce));
   }
 
   private servePhotoHtml(token: string, res: ServerResponse): void {

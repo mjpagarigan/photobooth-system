@@ -14,6 +14,7 @@ import {
   LinkSimple,
   LockKey,
   PaperPlaneTilt,
+  Printer,
   ShieldCheck,
   Trash,
   WifiHigh,
@@ -25,6 +26,7 @@ import type {
   AdminSettings as AdminSettingsData,
   DisplayInfo,
   DualDisplayMode,
+  PrinterHealth,
   SaveCaptureSettingsInput,
   UploadJobSummary,
 } from '@grace-booth/shared';
@@ -50,6 +52,7 @@ import {
   ToolbarGroup,
 } from '@grace-booth/ui';
 
+import { isPrinterReady } from '../hooks/usePrinterHealth';
 import { CaptureSettingsCard } from './CaptureSettingsCard';
 import { PrinterSettingsCard } from './PrinterSettingsCard';
 
@@ -108,6 +111,7 @@ type AdminSettingsProps = {
   busy?: boolean;
   error?: string | null;
   health: AdminHealth | null;
+  printerHealth?: PrinterHealth | null;
   jobs: UploadJobSummary[];
   onChangePasscode: (currentPasscode: string, newPasscode: string) => void;
   onChooseLanCertificate: (passphrase: string) => void;
@@ -138,6 +142,7 @@ export function AdminSettings({
   busy = false,
   error,
   health,
+  printerHealth,
   jobs,
   onChangePasscode,
   onChooseLanCertificate,
@@ -613,14 +618,26 @@ export function AdminSettings({
       section.getBoundingClientRect().top -
       container.getBoundingClientRect().top +
       container.scrollTop;
-    container.scrollTo({ top: top - 56, behavior: 'smooth' });
+    const offset = container.querySelector('.account-jump')?.clientHeight ?? 64;
+    container.scrollTo({
+      top: top - offset,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    });
     section.querySelector<HTMLElement>('.account-section__label')?.focus({ preventScroll: true });
   };
 
   const healthStates = (Object.keys(HEALTH_ICONS) as (keyof typeof HEALTH_ICONS)[]).map(
     (key) => health?.[key].state ?? 'unavailable',
   );
-  const attentionCount = healthStates.filter((state) => state !== 'healthy').length;
+  const printerNeedsAttention =
+    printerHealth &&
+    (printerHealth.attentionCount > 0 ||
+      (printerHealth.status !== 'unconfigured' && !isPrinterReady(printerHealth)));
+  const attentionCount =
+    Number(Boolean(printerNeedsAttention)) +
+    healthStates.filter((state) => state !== 'healthy').length;
   const allHealthy = attentionCount === 0;
 
   return (
@@ -690,12 +707,10 @@ export function AdminSettings({
                   >
                     <Camera />
                   </span>
-                  <h3 id="ops-greeting">
-                    Hi, operator. <span>Here’s how the booth is doing.</span>
-                  </h3>
+                  <h3 id="ops-greeting">Booth overview</h3>
                   <p className={`ops-overview__verdict${allHealthy ? ' is-healthy' : ''}`}>
                     {allHealthy
-                      ? 'All systems working'
+                      ? 'All checks passed'
                       : `${attentionCount} ${attentionCount === 1 ? 'system needs' : 'systems need'} attention`}
                   </p>
                   <dl className="ops-facts">
@@ -745,10 +760,35 @@ export function AdminSettings({
                 </section>
 
                 <section className="ops-status" aria-labelledby="health-title">
-                  <h3 id="health-title">
-                    Status. <span>Everything this booth relies on.</span>
-                  </h3>
+                  <h3 id="health-title">System status</h3>
                   <ul className="ops-status__list">
+                    {printerHealth && (
+                      <li className="ops-status__row">
+                        <span className="ops-status__icon" aria-hidden="true">
+                          <Printer />
+                        </span>
+                        <span className="ops-status__text">
+                          <strong>4R printer</strong>
+                          <span>
+                            {printerHealth.attentionCount > 0
+                              ? `Print jobs needing review: ${printerHealth.attentionCount}`
+                              : printerHealth.message}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className="ops-link"
+                          onClick={() => jumpToSection('printer')}
+                          aria-label="Go to printer settings"
+                        >
+                          {printerHealth.attentionCount > 0
+                            ? 'Review'
+                            : printerHealth.status === 'unconfigured'
+                              ? 'Set up'
+                              : sentenceCase(printerHealth.status)}
+                        </button>
+                      </li>
+                    )}
                     {(Object.keys(HEALTH_ICONS) as (keyof typeof HEALTH_ICONS)[]).map((key) => {
                       const Icon = HEALTH_ICONS[key];
                       const service = health?.[key];
@@ -1037,9 +1077,7 @@ export function AdminSettings({
                   <Images aria-hidden="true" weight="bold" />
                   <div>
                     <h3>Google Photos Shared Album Sync</h3>
-                    <p>
-                      Live stream completed photos into an active Google Photos shared album.
-                    </p>
+                    <p>Live stream completed photos into an active Google Photos shared album.</p>
                   </div>
                 </div>
 

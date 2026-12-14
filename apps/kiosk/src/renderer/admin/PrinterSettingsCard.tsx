@@ -1,5 +1,5 @@
 import { CheckCircle, Printer, Trash, Warning } from '@grace-booth/ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   GraceBoothBridge,
@@ -53,6 +53,8 @@ export function PrinterSettingsCard() {
   const [printerName, setPrinterName] = useState<string>(NO_PRINTER);
   const [paperRawKind, setPaperRawKind] = useState<number | null>(null);
   const [timeoutSeconds, setTimeoutSeconds] = useState<number>(240);
+  const probeId = useRef(0);
+  const [probing, setProbing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
@@ -81,6 +83,8 @@ export function PrinterSettingsCard() {
   }, [load]);
 
   const choosePrinter = async (name: string) => {
+    const id = ++probeId.current;
+    setProbing(false);
     setPrinterName(name);
     setMessage(null);
     setCapabilities(null);
@@ -88,12 +92,24 @@ export function PrinterSettingsCard() {
     if (name === NO_PRINTER) return;
     const bridge = getBridge();
     if (!bridge) return;
-    const result = await bridge.admin.getPrinterCapabilities(name);
-    if (result.ok) {
-      setCapabilities(result.data);
-      setPaperRawKind(result.data.paperCandidates.find(is4r)?.rawKind ?? null);
-    } else {
-      setMessage({ kind: 'error', text: result.error.message });
+    setProbing(true);
+    try {
+      const result = await bridge.admin.getPrinterCapabilities(name);
+      if (id !== probeId.current) return;
+      if (result.ok) {
+        setCapabilities(result.data);
+        setPaperRawKind(result.data.paperCandidates.find(is4r)?.rawKind ?? null);
+      } else {
+        setMessage({ kind: 'error', text: result.error.message });
+      }
+    } catch {
+      if (id === probeId.current)
+        setMessage({
+          kind: 'error',
+          text: 'Couldn’t check this printer. Choose it again to retry.',
+        });
+    } finally {
+      if (id === probeId.current) setProbing(false);
     }
   };
 
@@ -196,14 +212,26 @@ export function PrinterSettingsCard() {
         <Printer aria-hidden="true" weight="bold" />
         <div>
           <h3>4R photo printer</h3>
-          <p>
-            Prints landscape 6 x 4 in,{' '}
-            {capabilities?.supportsBorderless ? 'borderless' : 'bordered'}. Any Windows printer
-            works, over USB or the network.
+          <p role="status">
+            4R landscape · 6 × 4 in.{' '}
+            {printerName === NO_PRINTER
+              ? 'Choose a printer to check paper sizes and margins.'
+              : probing
+                ? 'Checking paper sizes and margins…'
+                : !capabilities
+                  ? 'Printer capabilities unavailable.'
+                  : capabilities.supportsBorderless
+                    ? 'Borderless printing supported.'
+                    : 'Bordered printing.'}
             {settings?.adapter === 'mock' ? ' (Test printer active.)' : ''}
           </p>
         </div>
       </div>
+      {!probing && !capabilities && printerName !== NO_PRINTER && (
+        <Button variant="secondary" type="button" onClick={() => void choosePrinter(printerName)}>
+          Retry printer check
+        </Button>
+      )}
       {message ? (
         <p
           className={message.kind === 'ok' ? 'form-success' : 'form-error'}
@@ -315,7 +343,7 @@ export function PrinterSettingsCard() {
       </div>
       <div className="two-field-grid">
         <Button
-          disabled={busy || dirty || !settings?.printerName}
+          disabled={busy || probing || dirty || !settings?.printerName}
           onClick={() => void testPage('calibration')}
           type="button"
           variant="secondary"
@@ -323,7 +351,7 @@ export function PrinterSettingsCard() {
           Print calibration chart
         </Button>
         <Button
-          disabled={busy || dirty || !settings?.printerName}
+          disabled={busy || probing || dirty || !settings?.printerName}
           onClick={() => void testPage('color_test')}
           type="button"
           variant="secondary"
@@ -332,7 +360,7 @@ export function PrinterSettingsCard() {
         </Button>
       </div>
       <Button
-        disabled={!dirty || (printerName !== NO_PRINTER && fourRPapers.length === 0)}
+        disabled={probing || !dirty || (printerName !== NO_PRINTER && fourRPapers.length === 0)}
         icon={<CheckCircle aria-hidden="true" weight="bold" />}
         loading={busy}
         type="submit"

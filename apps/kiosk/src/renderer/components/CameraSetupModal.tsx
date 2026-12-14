@@ -104,7 +104,7 @@ const CAMERA_SOURCE_OPTIONS: readonly CameraSourceOption[] = [
     value: 'sony',
     icon: Camera,
     title: 'Sony A7 Tethered',
-    description: 'High-precision Sony Alpha mirrorless',
+    description: 'Tethering unavailable · See USB webcam setup',
   },
   {
     value: 'mock',
@@ -284,7 +284,15 @@ export function CameraSetupModal({ isOpen, onClose, onCameraSaved }: CameraSetup
                     className={`camera-source-card${active ? ' camera-source-card--active' : ''}`}
                     key={option.value}
                   >
-                    <Radio aria-label={option.title} className="sr-only" value={option.value} />
+                    <Radio
+                      aria-label={
+                        option.value === 'sony'
+                          ? option.title + ' · Tethering unavailable'
+                          : option.title
+                      }
+                      className="sr-only"
+                      value={option.value}
+                    />
                     <Icon aria-hidden="true" size={20} weight="bold" />
                     <span className="camera-source-card__text">
                       <span className="camera-source-card__title">{option.title}</span>
@@ -399,7 +407,7 @@ export function CameraSetupModal({ isOpen, onClose, onCameraSaved }: CameraSetup
           )}
 
           {webcamSelected && (
-            <div className="camera-webcam-section">
+            <div className="camera-webcam-section camera-webcam-controls">
               <div className="camera-preview-container">
                 <div className="camera-preview-box">
                   <video
@@ -599,8 +607,8 @@ export function CameraSetupModal({ isOpen, onClose, onCameraSaved }: CameraSetup
                 <span>Mock camera emulator</span>
               </div>
               <p>
-                Simulates three guest shots using bundled test fixtures. Ideal for offline staging
-                and UI verification without hardware.
+                Uses sample photos for each shot in the selected frame. Switch back to a live camera
+                before your event.
               </p>
             </Alert>
           )}

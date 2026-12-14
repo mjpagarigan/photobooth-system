@@ -24,6 +24,7 @@ import {
   type DialogTone,
 } from '@grace-booth/ui';
 
+import { RetryImage } from './DeliveryImage';
 import { ReprintControl } from './Printing';
 
 type RecentGalleryProps = {
@@ -129,7 +130,8 @@ export function RecentGallery({
                 type="button"
               >
                 <div className="gallery-tile__preview-container">
-                  <img
+                  <RetryImage
+                    fallback={<span>Open full photo</span>}
                     alt={`Photo captured at ${formatTimestamp(item.metadata.capturedAt)}`}
                     className="gallery-tile__preview"
                     decoding="async"
@@ -155,7 +157,8 @@ export function RecentGallery({
               </div>
               {item.qrDataUrl ? (
                 <div className="gallery-tile__qr-wrapper">
-                  <img
+                  <RetryImage
+                    isQr
                     alt={`QR code for the photo captured at ${formatTimestamp(item.metadata.capturedAt)}`}
                     className="gallery-tile__qr"
                     decoding="async"
@@ -265,7 +268,7 @@ export function RecentGallery({
               tabIndex={0}
             >
               <div className="recent-detail-modal__strip-col">
-                <img
+                <RetryImage
                   alt={`Enlarged photo captured at ${formatTimestamp(detailItem.metadata.capturedAt)}`}
                   className="recent-detail-modal__image"
                   decoding="async"
@@ -281,15 +284,18 @@ export function RecentGallery({
                       <QrCode aria-hidden="true" weight="bold" />
                       <span>Guest Download QR Code</span>
                     </div>
-                    <img
+                    <RetryImage
+                      isQr
                       alt="Guest download QR code"
                       className="recent-detail-modal__qr-img"
                       draggable="false"
                       src={detailItem.qrDataUrl}
+                      hint={
+                        <p className="recent-detail-modal__qr-hint">
+                          Scan with your smartphone camera to download this photo.
+                        </p>
+                      }
                     />
-                    <p className="recent-detail-modal__qr-hint">
-                      Scan with your smartphone camera to download this photo.
-                    </p>
                   </div>
                 ) : null}
 

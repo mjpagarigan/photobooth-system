@@ -19,7 +19,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         'disabled:cursor-not-allowed disabled:border-[#e8e8ed] disabled:bg-[#f5f5f7] disabled:text-[#aeaeb2]',
         'aria-[invalid=true]:border-[#d70015] aria-[invalid=true]:focus-visible:border-[#d70015]',
         inputSize === 'sm' && 'h-8 px-2.5 text-sm',
-        inputSize === 'default' && 'h-10 px-3 text-sm min-h-[40px]',
+        inputSize === 'default' && 'h-10 px-3 text-sm min-h-[44px]',
         inputSize === 'lg' && 'h-12 px-4 text-base min-h-[48px]',
         className,
       )}

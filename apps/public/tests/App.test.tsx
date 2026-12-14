@@ -19,6 +19,12 @@ const jpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image
 describe('public photo page', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', `/photo#${token}`);
+    vi.stubGlobal(
+      'Image',
+      class {
+        decode = () => Promise.resolve();
+      },
+    );
     vi.mocked(api.resolvePhoto).mockResolvedValue({
       status: 'ready',
       expiresAt: '2026-09-16T10:00:00.000Z',
@@ -137,6 +143,26 @@ describe('public photo page', () => {
     expect(await screen.findByRole('img', { name: /finished event collage/i })).toBeVisible();
     expect(api.resolvePhoto).toHaveBeenCalledTimes(2);
     expect(api.fetchPhotoImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('withholds download until the photo decodes and retries a broken image', async () => {
+    const decode = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('invalid JPEG'))
+      .mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'Image',
+      class {
+        decode = decode;
+      },
+    );
+    render(<App />);
+    const retry = await screen.findByRole('button', { name: /try again/i });
+    expect(screen.queryByRole('button', { name: 'Download photo' })).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByRole('button', { name: 'Download photo' })).toBeEnabled();
+    fireEvent.error(screen.getByRole('img', { name: /finished event collage/i }));
+    expect(screen.getByRole('button', { name: /try again/i })).toBeVisible();
   });
 
   it('fails closed without a well-shaped fragment token', async () => {

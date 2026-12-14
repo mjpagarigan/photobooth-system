@@ -104,6 +104,7 @@ export function FrameEditor({
   const deleteOpenerRef = useRef<HTMLElement | null>(null);
   // Name edits are scoped to the frame they started on so switching frames never leaks a draft.
   const [nameDraft, setNameDraft] = useState<{ frameId: string; value: string } | null>(null);
+  const [failedFrame, setFailedFrame] = useState<string | null>(null);
   const [layerStatus, setLayerStatus] = useState<string | null>(null);
 
   const selectedFrame = useMemo(
@@ -124,6 +125,7 @@ export function FrameEditor({
   const [selectedIndex, setSelectedIndex] = useState(1);
 
   const frameKey = selectedFrame ? `${selectedFrame.id}:${selectedFrame.revision}` : '';
+  const previewFailed = failedFrame === frameKey;
   const currentSlots = useMemo<FrameLayout>(
     () => (draft?.frameKey === frameKey ? draft.slots : (selectedFrame?.slots ?? [])),
     [draft, frameKey, selectedFrame],
@@ -296,7 +298,7 @@ export function FrameEditor({
           <h1 data-screen-heading tabIndex={-1}>
             Frame library
           </h1>
-          <p>Manage every frame available at review time and its photo slot geometry.</p>
+          <p>Choose a frame, then drag or resize its photo slots.</p>
         </div>
         <Toolbar aria-label="Frame editor actions" className="admin-page-header__actions">
           <ToolbarGroup>
@@ -320,7 +322,7 @@ export function FrameEditor({
             <ToolbarButton
               render={
                 <Button
-                  disabled={!selectedFrame || busy}
+                  disabled={!selectedFrame || busy || previewFailed}
                   icon={<FloppyDisk aria-hidden="true" weight="bold" />}
                   loading={busy}
                   onClick={handleSave}
@@ -465,7 +467,13 @@ export function FrameEditor({
                           aria-label={`${slot.name} preview`}
                           className="frame-slot__inner"
                           onClick={() => setSelectedIndex(slot.slotIndex)}
-                          onKeyDown={nudgeSelected}
+                          onFocus={() => setSelectedIndex(slot.slotIndex)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              setSelectedIndex(slot.slotIndex);
+                            } else nudgeSelected(event);
+                          }}
                           role="button"
                           tabIndex={0}
                           style={{ backgroundImage: `url(${mockPhotoFor(slot.slotIndex)})` }}
@@ -478,14 +486,26 @@ export function FrameEditor({
                       </Rnd>
                     );
                   })}
-                  <img
-                    className="frame-stage__overlay"
-                    src={selectedFrame.mediaUrl}
-                    alt="Current transparent frame overlay"
-                    draggable="false"
-                  />
+                  {!previewFailed && (
+                    <img
+                      key={frameKey}
+                      onError={() => setFailedFrame(frameKey)}
+                      className="frame-stage__overlay"
+                      src={selectedFrame.mediaUrl}
+                      alt="Current transparent frame overlay"
+                      draggable="false"
+                    />
+                  )}
                 </div>
               </div>
+              {previewFailed && (
+                <div className="media-retry frame-retry">
+                  <span role="alert">Couldn’t load the frame artwork.</span>
+                  <Button type="button" onClick={() => setFailedFrame(null)}>
+                    Retry preview
+                  </Button>
+                </div>
+              )}
             </section>
             <aside className="slot-inspector" aria-label="Selected photo slot settings">
               <Field className="slot-inspector__group" name="frame-name">
@@ -514,7 +534,7 @@ export function FrameEditor({
                 </FieldDescription>
               </Field>
               <Button
-                disabled={busy || selectedFrame.active}
+                disabled={busy || previewFailed || selectedFrame.active}
                 onClick={() => onActivateFrame(selectedFrame.id)}
                 type="button"
                 variant="secondary"

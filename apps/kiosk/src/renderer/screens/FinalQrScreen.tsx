@@ -2,9 +2,10 @@ import type {
   DeliveryMode,
   SessionPrintStatus as SessionPrintStatusData,
 } from '@grace-booth/shared';
-import { Button, LockKey, WifiHigh } from '@grace-booth/ui';
+import { Button, QrCode, WifiHigh } from '@grace-booth/ui';
 import { useEffect } from 'react';
 
+import { useDeliveryImage } from '../hooks/useDeliveryImage';
 import { Photostrip } from '../components/Photostrip';
 import { SessionPrintStatus } from '../components/SessionPrintStatus';
 
@@ -14,15 +15,15 @@ type FinalDeliveryCopy = {
   eyebrow: string;
   heading: (cloudRetentionDays: number) => string;
   detail: string;
-  icon: typeof LockKey;
+  icon: typeof QrCode;
 };
 
 const DELIVERY_COPY: Record<FinalDeliveryMode, FinalDeliveryCopy> = {
   cloud: {
     eyebrow: 'Ready to download',
     heading: (days) => `Available for ${days} days`,
-    detail: 'Private link, just for you',
-    icon: LockKey,
+    detail: 'Anyone with this code can download',
+    icon: QrCode,
   },
   offline: {
     eyebrow: 'Local Wi-Fi',
@@ -58,6 +59,7 @@ export function FinalQrScreen({
     heading?.focus();
   }, []);
 
+  const qr = useDeliveryImage(qrImageUrl, 'QR code for your private photo download');
   const copy = DELIVERY_COPY[deliveryMode];
   const DetailIcon = copy.icon;
 
@@ -65,9 +67,13 @@ export function FinalQrScreen({
     <main className="screen screen--done" data-testid="final-screen">
       <header className="final-hero">
         <h1 id="final-title" data-screen-heading tabIndex={-1}>
-          You’re all set.
+          {qr.state === 'ready'
+            ? 'You’re all set.'
+            : qr.state === 'failed'
+              ? 'Let’s try again.'
+              : 'Preparing your code…'}
         </h1>
-        <p>Scan the code with your phone camera to save your keepsake.</p>
+        {qr.state === 'ready' && <p>Scan the code with your phone camera to save your keepsake.</p>}
         {onOpenRecent && (
           <button
             className="operator-access recent-access final-recent"
@@ -88,20 +94,22 @@ export function FinalQrScreen({
             <Photostrip collageUrl={collageUrl} label="Your finished photo" variant="collage" />
           </section>
           <div className="final-keepsake__copy">
-            <p className="final-keepsake__eyebrow">{copy.eyebrow}</p>
-            <h2>{copy.heading(cloudRetentionDays)}</h2>
-            <p className="final-keepsake__private">
-              <DetailIcon aria-hidden="true" />
-              {copy.detail}
-            </p>
+            {qr.state === 'ready' && (
+              <>
+                <p className="final-keepsake__eyebrow">{copy.eyebrow}</p>
+                <h2>{copy.heading(cloudRetentionDays)}</h2>
+                <p className="final-keepsake__private">
+                  <DetailIcon aria-hidden="true" />
+                  {copy.detail}
+                </p>
+              </>
+            )}
             <SessionPrintStatus status={printStatus} tone="light" />
           </div>
         </div>
 
         <div className="final-qr">
-          <div className="final-qr__code">
-            <img src={qrImageUrl} alt="QR code for your private photo download" draggable="false" />
-          </div>
+          <div className="final-qr__code">{qr.image}</div>
           <Button className="button--final-done" loading={busy} onClick={onDone}>
             Done
           </Button>

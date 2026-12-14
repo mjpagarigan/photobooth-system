@@ -1544,6 +1544,7 @@ describe('countdown calculation and per-shot review flow', () => {
 
     await user.click(await screen.findByRole('button', { name: /finish offline/i }));
     expect(await screen.findByTestId('final-screen')).toBeVisible();
+    fireEvent.load(screen.getByAltText(/QR code for your private photo download/i));
     expect(screen.getByText('Local Wi-Fi')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Save on this network' })).toBeVisible();
     expect(screen.getByText('Connect your phone to the booth Wi-Fi, then scan')).toBeVisible();

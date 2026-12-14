@@ -66,8 +66,10 @@ export function ReviewScreen({
   const printRequested = printable && printOn;
   const [layoutsModalOpen, setLayoutsModalOpen] = useState(false);
 
+  const [failedPreview, setFailedPreview] = useState<string | null>(null);
+  const previewFailed = failedPreview === selectedId;
   const accept = (force: boolean) => {
-    if (selectedId === undefined) return;
+    if (selectedId === undefined || previewFailed) return;
     if (printRequested && !force && !isPrinterReady(printerHealth)) {
       setPrinterWarningOpen(true);
       return;
@@ -101,7 +103,13 @@ export function ReviewScreen({
   useEffect(() => {
     if (!selectedId) return;
     const element = document.querySelector<HTMLElement>(`[data-collage-option="${selectedId}"]`);
-    element?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    element?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+      block: 'nearest',
+      inline: 'nearest',
+    });
   }, [selectedId]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>, option: FrameSummary) => {
@@ -128,8 +136,15 @@ export function ReviewScreen({
           selectedOption && selectedOption.width >= selectedOption.height ? ' is-landscape' : ''
         }`}
       >
-        <div className="review-stage">
-          {selectedOption ? (
+        <div className="review-stage" onErrorCapture={() => setFailedPreview(selectedId ?? null)}>
+          {previewFailed ? (
+            <div className="media-retry">
+              <span role="alert">Couldn’t load this preview.</span>
+              <Button type="button" onClick={() => setFailedPreview(null)}>
+                Retry preview
+              </Button>
+            </div>
+          ) : selectedOption ? (
             <Photostrip
               captureUrls={captureUrls}
               frame={selectedOption}
@@ -142,10 +157,12 @@ export function ReviewScreen({
         <section className="review-panel" aria-labelledby="review-title">
           <p className="review-panel__eyebrow">
             <CheckCircle aria-hidden="true" weight="fill" />
-            All {captureUrls.length} {captureUrls.length === 1 ? 'photo' : 'photos'} captured
+            {captureUrls.length === 1
+              ? 'Photo captured'
+              : `All ${captureUrls.length} photos captured`}
           </p>
           <h1 id="review-title" data-screen-heading ref={headingRef} tabIndex={-1}>
-            Looking good. <span>Pick a layout, then use these photos.</span>
+            Looking good. {options.length > 1 && <span>Pick a layout, then use these photos.</span>}
           </h1>
 
           <ul
@@ -162,7 +179,7 @@ export function ReviewScreen({
           <div className="review-layouts">
             <div className="review-layouts__header">
               <p className="review-layouts__label">Layout</p>
-              {options.length > 0 ? (
+              {options.length > 1 ? (
                 <button
                   type="button"
                   className="review-layouts__all"
@@ -251,7 +268,7 @@ export function ReviewScreen({
               </p>
               <Button
                 data-testid="print-proceed"
-                disabled={!canAccept}
+                disabled={!canAccept || previewFailed}
                 loading={busy}
                 onClick={() => accept(true)}
               >
@@ -273,7 +290,7 @@ export function ReviewScreen({
             <Button
               className="button--review-accept"
               aria-label="Use these photos"
-              disabled={!canAccept || selectedOption === undefined}
+              disabled={!canAccept || previewFailed || selectedOption === undefined}
               loading={busy}
               onClick={() => accept(false)}
             >

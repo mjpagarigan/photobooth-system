@@ -9,7 +9,7 @@ export const Switch = forwardRef<
   return (
     <BaseSwitch.Root
       className={cn(
-        'peer inline-flex h-[28px] w-[48px] shrink-0 cursor-pointer items-center rounded-full border-0 bg-[#e5e5ea] p-[2px] transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 data-[checked]:bg-[#34c759] data-[checked]:hover:bg-[#2eb850] disabled:cursor-not-allowed disabled:opacity-50',
+        'peer relative before:absolute before:inset-x-0 before:-inset-y-2 inline-flex h-[28px] w-[48px] shrink-0 cursor-pointer items-center rounded-full border-0 bg-[#e5e5ea] p-[2px] transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 data-[checked]:bg-[#34c759] data-[checked]:hover:bg-[#2eb850] disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       ref={ref}
