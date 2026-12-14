@@ -165,17 +165,18 @@ The kiosk accepts only a project URL and publishable/legacy-anon key. Never ente
 
 ### Kiosk and public page
 
+Run these commands from the repository root. Use separate terminals to run both apps at once.
+
+| App                                                   | Command      | Equivalent scripts                      |
+| ----------------------------------------------------- | ------------ | --------------------------------------- |
+| Public download page at `http://127.0.0.1:4173/photo` | `pnpm dev`   | `pnpm dev:public`, `pnpm run pnpm:dev`  |
+| Electron kiosk                                        | `pnpm kiosk` | `pnpm dev:kiosk`, `pnpm run pnpm:kiosk` |
+
 The kiosk defaults to the system webcam. Use the deterministic fixture adapter only for development:
 
 ```powershell
 $env:GRACE_BOOTH_CAMERA_ADAPTER = 'mock'
 pnpm dev:kiosk
-```
-
-Start only the public application:
-
-```powershell
-pnpm dev:public
 ```
 
 The public page expects `/photo#<32-BYTE-BASE64URL-TOKEN>`. Its browser tests use a controlled local Function stub; an ordinary local page cannot resolve a hosted photo unless its API and exact origin match the hosted project.

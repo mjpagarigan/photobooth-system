@@ -9,6 +9,10 @@
     "pnpm": ">=11.0.0 <12"
   },
   "scripts": {
+    "dev": "pnpm run dev:public",
+    "kiosk": "pnpm run dev:kiosk",
+    "pnpm:dev": "pnpm run dev:public",
+    "pnpm:kiosk": "pnpm run dev:kiosk",
     "dev:kiosk": "pnpm --filter @grace-booth/kiosk dev",
     "dev:public": "pnpm --filter @grace-booth/public dev",
     "dev:supabase": "pnpm functions:serve",
