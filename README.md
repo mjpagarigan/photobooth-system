@@ -672,7 +672,7 @@ The `20260829000000_google_photos_sync.sql` migration creates `google_photos_con
    - `https://www.googleapis.com/auth/photoslibrary.appendonly`
    - `https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata`
    - `https://www.googleapis.com/auth/userinfo.email`
-5. Add the organizer as a test user when the consent app remains in Testing.
+5. Add the organizer as a test user while the consent app remains in Testing. Google expires OAuth refresh tokens after 7 days in Testing mode, so publish the OAuth consent screen to production for persistent multi-week booth sync.
 6. Under **Credentials > Create credentials > OAuth client ID**, choose **Web application** and add:
 
    ```text
@@ -695,11 +695,10 @@ The `20260829000000_google_photos_sync.sql` migration creates `google_photos_con
 
 ### Kiosk configuration
 
-1. Open **Admin > Settings & health > Google Photos** and enable live sync.
-2. Authorize the organizer's Google account, return to the kiosk, and check authorization status.
-3. Create and select a shared event album. The implemented sync path targets an album created by this application; manually created consumer albums are not supported targets.
-4. Save the configuration and copy the guest album link if needed.
-5. Use **Send Test Photo** and **Sync Pending Now**, and monitor synced, pending, and failed counters.
+1. Open **Admin > Settings & health > Google Photos** and switch on **Enable Google Photos live sync**.
+2. Click **Authorize Google Account**, finish sign-in in the browser, return to the kiosk, and confirm the connected email appears.
+3. Click **Create & Select** to create and target a shared event album, or pick an existing photobooth-created album from **Browse My Google Albums**. Toggling live sync, picking an album, and resolving an album link save immediately to local settings.
+4. Copy the guest album link if needed, then click **Send Test Photo** and **Sync Pending Now** to verify delivery.
 
 Google failure does not invalidate an already-confirmed QR delivery. Leave failed jobs queued and use the operator controls after credentials and network access are restored.
 
@@ -766,6 +765,25 @@ It launches the unpacked app with an isolated temporary profile, completes boots
 The installer is unsigned and intended for internal verification. A production release still requires an Authenticode certificate and signing workflow.
 
 Normal application data is stored under `%APPDATA%\@grace-booth\kiosk`. Do not delete this directory as a general troubleshooting step; it contains the database, protected key material, encrypted photos, frame data, staging data, and logs.
+
+### After installing or upgrading to a new version
+
+Installing a new Grace Booth release updates `%LOCALAPPDATA%\Programs\Grace Booth` and keeps `%APPDATA%\@grace-booth\kiosk` intact. Your operator passcode, imported frames, local settings, and sealed cloud session carry over automatically.
+
+After installing or upgrading on a booth laptop, follow these one-time checks:
+
+1. Close any running Grace Booth window before launching the new version, and always launch Grace Booth under the same standard Windows user account. Do not use a Windows Guest or temporary profile, and do not switch between standard and Run as Administrator accounts across launches because Windows DPAPI binds encrypted credentials to one Windows profile.
+2. Open **Admin > Settings & health** and inspect **Overview > Cloud**:
+   - If **Cloud** shows `Cloud authentication is ready.`, no re-login is needed.
+   - If the laptop just started before Wi-Fi connected, **Cloud** shows a temporary offline message (`cloud_offline`) while keeping the booth signed in. Wait for Wi-Fi to connect, then click **Refresh status** instead of re-entering credentials.
+   - If this laptop had an already-revoked session from an older build, open **Security & Cloud > Cloud connection**, enter the booth account email and password one time, and click **Connect cloud**. Leave the custom Supabase URL and key fields blank for the official project, or enter both fields if this booth targets a custom Supabase project.
+3. Open **Admin > Settings & health > Google Photos**:
+   - Confirm the shared Google account email appears. If **Authorize Google Account** or **Re-authorize** appears, complete the browser sign-in once and return to Grace Booth.
+   - Confirm **Enable Google Photos live sync** is switched on and your target album appears under **Active Target Album (this laptop)**. Click **Create & Select** or **Browse My Google Albums** if this laptop needs a target album; toggles and album picks save immediately.
+   - Click **Send Test Photo** to confirm uploads reach the selected album.
+4. Verify restart persistence once: restart Windows, wait for Wi-Fi to connect, launch Grace Booth, open **Admin > Settings & health**, and confirm **Cloud** and **Google Photos** stay connected without re-entering credentials.
+
+If a cloud or Google Photos check fails on a booth laptop, inspect `%APPDATA%\@grace-booth\kiosk\logs\grace-booth.ndjson` for sanitized reason codes such as `cloud_network_error`, `cloud_unavailable`, `cloud_auth_expired`, or `cloud_session_unreadable`.
 
 ## Verification
 
