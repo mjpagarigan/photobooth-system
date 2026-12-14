@@ -296,26 +296,25 @@ describe('Supabase delivery request compatibility', () => {
     );
   });
 
-  it(
-    'treats transient offline refresh errors as cloud_offline and recovers immediately once online',
-    async () => {
-      const sessions = createInMemorySessionStore({
-        accessToken: 'expired-jwt',
-        refreshToken: 'refresh-v1',
-        expiresAt: Math.floor(Date.now() / 1_000) - 120,
-        userId: '33333333-3333-4333-8333-333333333333',
-      });
+  it('treats transient offline refresh errors as cloud_offline and recovers immediately once online', async () => {
+    const sessions = createInMemorySessionStore({
+      accessToken: 'expired-jwt',
+      refreshToken: 'refresh-v1',
+      expiresAt: Math.floor(Date.now() / 1_000) - 120,
+      userId: '33333333-3333-4333-8333-333333333333',
+    });
 
-      let online = false;
-      const fetchMock = vi.fn<typeof fetch>(async (input) => {
-        const url = requestUrl(input);
-        if (!url.includes('/auth/v1/token')) {
-          throw new Error(`Unexpected fetch URL: ${url}`);
-        }
-        if (!online) {
-          throw new TypeError('fetch failed');
-        }
-        return jsonResponse(
+    let online = false;
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
+      if (!url.includes('/auth/v1/token')) {
+        return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+      }
+      if (!online) {
+        return Promise.reject(new TypeError('fetch failed'));
+      }
+      return Promise.resolve(
+        jsonResponse(
           {
             access_token: 'access-v2',
             refresh_token: 'refresh-v2',
@@ -328,44 +327,45 @@ describe('Supabase delivery request compatibility', () => {
             },
           },
           200,
-        );
-      });
-      vi.stubGlobal('fetch', fetchMock);
-
-      const client = createDeliveryClient(sessions.store);
-
-      const offlineHealth = await client.health();
-      expect(offlineHealth.healthy).toBe(false);
-      expect(offlineHealth.code).toBe('cloud_offline');
-
-      await expect(client.ensureAuthenticated()).rejects.toMatchObject({ kind: 'transient' });
-
-      online = true;
-      const onlineHealth = await client.health();
-      expect(onlineHealth.healthy).toBe(true);
-      expect(sessions.save).toHaveBeenCalledWith(
-        expect.objectContaining({ refreshToken: 'refresh-v2' }),
+        ),
       );
-    },
-    35_000,
-  );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = createDeliveryClient(sessions.store);
+
+    const offlineHealth = await client.health();
+    expect(offlineHealth.healthy).toBe(false);
+    expect(offlineHealth.code).toBe('cloud_offline');
+
+    await expect(client.ensureAuthenticated()).rejects.toMatchObject({ kind: 'transient' });
+
+    online = true;
+    const onlineHealth = await client.health();
+    expect(onlineHealth.healthy).toBe(true);
+    expect(sessions.save).toHaveBeenCalledWith(
+      expect.objectContaining({ refreshToken: 'refresh-v2' }),
+    );
+  }, 35_000);
 
   it('preserves Google Photos OAuth 401 errors instead of reporting booth cloud logout', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const fetchMock = vi.fn<typeof fetch>((input) => {
       const url = requestUrl(input);
       if (url.includes('/functions/v1/google-photos-auth')) {
-        return jsonResponse(
-          {
-            error: {
-              code: 'google_auth_expired',
-              message: 'Google authentication failed: invalid_grant',
-              retryable: false,
+        return Promise.resolve(
+          jsonResponse(
+            {
+              error: {
+                code: 'google_auth_expired',
+                message: 'Google authentication failed: invalid_grant',
+                retryable: false,
+              },
             },
-          },
-          401,
+            401,
+          ),
         );
       }
-      throw new Error(`Unexpected fetch URL: ${url}`);
+      return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
     });
     vi.stubGlobal('fetch', fetchMock);
 

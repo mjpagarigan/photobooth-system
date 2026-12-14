@@ -197,13 +197,58 @@ export function AdminSettings({
   const [copiedLink, setCopiedLink] = useState(false);
   const [googleFeedback, setGoogleFeedback] = useState<string | null>(null);
 
+  const persistGooglePhotosConfig = async (
+    overrides: {
+      enabled?: boolean;
+      connectedEmail?: string | null;
+      albumId?: string | null;
+      albumTitle?: string | null;
+      albumShareUrl?: string | null;
+    } = {},
+  ) => {
+    const bridge = window.graceBooth;
+    if (!bridge?.admin.saveGooglePhotosConfig) return null;
+    const trimToNull = (value: string | null | undefined): string | null => {
+      const trimmed = value?.trim() ?? '';
+      return trimmed.length > 0 ? trimmed : null;
+    };
+    const enabled = overrides.enabled ?? googlePhotosEnabled;
+    const connectedEmail =
+      trimToNull(overrides.connectedEmail ?? googlePhotosEmail) ??
+      trimToNull(settings.googlePhotos.connectedEmail);
+    const rawAlbumId = overrides.albumId !== undefined ? overrides.albumId : googlePhotosAlbumId;
+    const rawAlbumTitle =
+      overrides.albumTitle !== undefined ? overrides.albumTitle : googlePhotosAlbumTitle;
+    const rawAlbumShareUrl =
+      overrides.albumShareUrl !== undefined ? overrides.albumShareUrl : googlePhotosShareUrl;
+    try {
+      const res = await bridge.admin.saveGooglePhotosConfig({
+        enabled,
+        connectedEmail,
+        albumId: trimToNull(rawAlbumId),
+        albumTitle: trimToNull(rawAlbumTitle),
+        albumShareUrl: trimToNull(rawAlbumShareUrl),
+      });
+      if (res.ok) {
+        onRefresh();
+      }
+      return res;
+    } catch {
+      return null;
+    }
+  };
+
   const fetchGoogleStatus = async () => {
     const bridge = window.graceBooth;
     if (!bridge?.admin.getGooglePhotosStatus) return;
     try {
       const res = await bridge.admin.getGooglePhotosStatus();
       if (res.ok) {
-        setGooglePhotosEmail(res.data.config.connectedEmail ?? '');
+        if (res.data.config.connectedEmail) {
+          setGooglePhotosEmail(res.data.config.connectedEmail);
+        } else if (!res.data.hasRefreshToken) {
+          setGooglePhotosEmail('');
+        }
         setGoogleStats(res.data.stats);
         setHasRefreshToken(res.data.hasRefreshToken);
         setHasCredentials(res.data.hasCredentials);
@@ -221,7 +266,11 @@ export function AdminSettings({
       try {
         const res = await bridge.admin.getGooglePhotosStatus();
         if (res.ok && mounted) {
-          setGooglePhotosEmail(res.data.config.connectedEmail ?? '');
+          if (res.data.config.connectedEmail) {
+            setGooglePhotosEmail(res.data.config.connectedEmail);
+          } else if (!res.data.hasRefreshToken) {
+            setGooglePhotosEmail('');
+          }
           setGoogleStats(res.data.stats);
           setHasRefreshToken(res.data.hasRefreshToken);
           setHasCredentials(res.data.hasCredentials);
@@ -253,6 +302,11 @@ export function AdminSettings({
         setGooglePhotosAlbumTitle(res.data.albumTitle);
         setGooglePhotosAlbumId(res.data.albumId);
         setGoogleFeedback(`Resolved: ${res.data.albumTitle}`);
+        void persistGooglePhotosConfig({
+          albumId: res.data.albumId,
+          albumTitle: res.data.albumTitle,
+          albumShareUrl: googlePhotosShareUrl.trim(),
+        });
       } else {
         setGoogleFeedback(`Could not resolve album: ${res.error.message}`);
       }
@@ -1092,7 +1146,10 @@ export function AdminSettings({
                     </span>
                     <Switch
                       checked={googlePhotosEnabled}
-                      onCheckedChange={setGooglePhotosEnabled}
+                      onCheckedChange={(checked) => {
+                        setGooglePhotosEnabled(checked);
+                        void persistGooglePhotosConfig({ enabled: checked });
+                      }}
                     />
                   </label>
                 </Field>
@@ -1237,6 +1294,11 @@ export function AdminSettings({
                             setGooglePhotosAlbumTitle(alb.title);
                             if (alb.shareUrl) setGooglePhotosShareUrl(alb.shareUrl);
                             setGoogleFeedback(`Selected album: ${alb.title}`);
+                            void persistGooglePhotosConfig({
+                              albumId: alb.id,
+                              albumTitle: alb.title,
+                              albumShareUrl: alb.shareUrl ?? googlePhotosShareUrl,
+                            });
                           }}
                           className={`album-picker__item${
                             googlePhotosAlbumId === alb.id ? ' is-selected' : ''

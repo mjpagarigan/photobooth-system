@@ -14,7 +14,7 @@ import { E2eDeliveryClient } from './cloud/e2e-delivery-client.js';
 import { QrService } from './cloud/qr-service.js';
 import { SupabaseDeliveryClient, type DeliveryClient } from './cloud/delivery-client.js';
 import { UploadQueue } from './cloud/upload-queue.js';
-import { loadRuntimeConfig } from './config.js';
+import { loadRuntimeConfig, resolveCloudDeliveryOptions } from './config.js';
 import { DynamicCameraAdapter } from './camera/dynamic-camera-adapter.js';
 import { RendererFrameBroker } from './camera/renderer-frame-broker.js';
 import { openBoothDatabase } from './database/database.js';
@@ -161,13 +161,10 @@ async function startApplication(): Promise<void> {
   const imageProcessor = new WorkerImageProcessor(new URL('./image-worker.js', import.meta.url));
   const frameService = new FrameService(repository, vault, imageProcessor);
   const cloudSessions = new CloudSessionStore(secrets);
-  const cloudOptions = {
-    url: config.cloud.url ?? initialSettings.supabaseUrl,
-    publishableKey: config.cloud.publishableKey ?? initialSettings.supabasePublishableKey,
-  };
+  const cloudOptions = resolveCloudDeliveryOptions(config, initialSettings);
   const delivery: DeliveryClient = config.e2e.enabled
     ? new E2eDeliveryClient(config.e2e.uploadFailures, now, config.e2e.deliveryDelays)
-    : new SupabaseDeliveryClient(cloudOptions, cloudSessions);
+    : new SupabaseDeliveryClient(cloudOptions, cloudSessions, logger);
   const uploadQueue = new UploadQueue(repository, vault, secrets, delivery, now);
   const qrService = new QrService();
   const recentGallery = new RecentGalleryService({
@@ -443,6 +440,7 @@ async function startApplication(): Promise<void> {
     recentGallery,
     displayManager,
     print: printService,
+    logger,
     rendererOrigin: target.origin,
     onNetworkSettingsChanged: () => serverManager.requestReconfigure(),
   });

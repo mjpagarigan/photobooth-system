@@ -33,7 +33,7 @@ import type { LanCertificateService } from '../auth/lan-certificate-service.js';
 import type { PasscodeService } from '../auth/passcode-service.js';
 import type { DynamicCameraAdapter } from '../camera/dynamic-camera-adapter.js';
 import type { RendererFrameBroker } from '../camera/renderer-frame-broker.js';
-import type { DeliveryClient } from '../cloud/delivery-client.js';
+import { DeliveryFailure, type DeliveryClient } from '../cloud/delivery-client.js';
 import type { UploadQueue } from '../cloud/upload-queue.js';
 import type { RecentGalleryService } from '../gallery/recent-gallery-service.js';
 import type { LocalRepository, StoredUploadJob } from '../database/repositories.js';
@@ -62,6 +62,7 @@ export type IpcDependencies = {
   recentGallery: RecentGalleryService;
   displayManager?: DisplayManager;
   print?: PrintService;
+  logger?: { warn(obj: unknown, msg: string): void };
   rendererOrigin: string;
   onNetworkSettingsChanged(): void;
 };
@@ -110,8 +111,11 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
           ? await dependencies.delivery.getGooglePhotosStatus(localSettings.googlePhotosAlbumId)
           : null;
       }
-    } catch {
-      // fallback to local settings
+    } catch (error) {
+      dependencies.logger?.warn(
+        { code: error instanceof DeliveryFailure ? error.code : 'unknown' },
+        'google photos status unavailable; using cached local settings',
+      );
     }
 
     if (remoteStatus) {
@@ -161,8 +165,9 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
 
   register('admin:google-photos:save-config', (event, input) => {
     requireAdmin(event);
+    const current = dependencies.repository.getSettings();
     const config: GooglePhotosConfig = {
-      connectedEmail: input.connectedEmail ?? null,
+      connectedEmail: input.connectedEmail ?? current.googlePhotosEmail ?? null,
       albumId: input.albumId ?? null,
       albumTitle: input.albumTitle ?? null,
       albumShareUrl: input.albumShareUrl ?? null,
@@ -248,7 +253,8 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     if (!albumId) {
       return {
         success: false,
-        message: 'Select or create a Google Photos album on this laptop before running a test upload.',
+        message:
+          'Select or create a Google Photos album on this laptop before running a test upload.',
       };
     }
     try {
@@ -622,7 +628,8 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
 function adminSettings(repository: LocalRepository, frames: FrameService): AdminSettings {
   const settings = repository.getSettings();
   const library = frames.getFrameSummaries();
-  const activeFrame = library.find((frame) => frame.id === settings.activeFrameId) ?? library[0] ?? null;
+  const activeFrame =
+    library.find((frame) => frame.id === settings.activeFrameId) ?? library[0] ?? null;
   return {
     googleFormsUrl: settings.googleFormsUrl,
     recruitmentButtonText: settings.recruitmentButtonText,

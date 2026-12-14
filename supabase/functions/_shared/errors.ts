@@ -1,6 +1,7 @@
 export type ErrorCode =
   | 'invalid_request'
   | 'unauthorized'
+  | 'google_auth_expired'
   | 'forbidden'
   | 'not_found'
   | 'conflict'

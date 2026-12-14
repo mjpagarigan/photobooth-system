@@ -1,4 +1,5 @@
 import { assertEquals, assertRejects } from 'jsr:@std/assert@1';
+import { ApiError } from '../_shared/errors.ts';
 import {
   addMediaItemToAlbum,
   createAlbumInGooglePhotos,
@@ -32,10 +33,12 @@ Deno.test('refreshGoogleAccessToken rejects invalid credentials with 401', async
     );
   };
 
-  await assertRejects(
+  const err = await assertRejects(
     () => refreshGoogleAccessToken('cid', 'csec', 'invalid_token', { fetchImpl: mockFetch }),
-    Error,
+    ApiError,
   );
+  assertEquals(err.status, 401);
+  assertEquals(err.code, 'google_auth_expired');
 });
 
 Deno.test('createAlbumInGooglePhotos creates and shares album', async () => {

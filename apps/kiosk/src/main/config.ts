@@ -53,7 +53,11 @@ const EnvironmentSchema = z
 
 export type RuntimeConfig = {
   cameraAdapter: CameraAdapterKind;
-  cloud: { url: string | null; publishableKey: string | null };
+  cloud: {
+    url: string | null;
+    publishableKey: string | null;
+    source: 'env' | 'default' | 'none';
+  };
   captureOverride: CapturePolicyOverride | null;
   e2e: {
     enabled: boolean;
@@ -91,6 +95,11 @@ export function loadRuntimeConfig(
   const clockBase =
     e2eEnabled && parsed.GRACE_BOOTH_E2E_NOW_MS ? parsed.GRACE_BOOTH_E2E_NOW_MS : clockStartedAt;
 
+  const cloudSource: RuntimeConfig['cloud']['source'] = parsed.GRACE_BOOTH_SUPABASE_URL
+    ? 'env'
+    : e2eEnabled
+      ? 'none'
+      : 'default';
   const cloudUrl =
     parsed.GRACE_BOOTH_SUPABASE_URL ?? (e2eEnabled ? null : DEFAULT_PROD_SUPABASE_URL);
   const cloudPublishableKey =
@@ -112,6 +121,7 @@ export function loadRuntimeConfig(
     cloud: {
       url: cloudUrl,
       publishableKey: cloudPublishableKey,
+      source: cloudSource,
     },
     captureOverride,
     e2e: {
@@ -127,4 +137,17 @@ export function loadRuntimeConfig(
     },
     now: () => clockBase + (Date.now() - clockStartedAt),
   };
+}
+
+export function resolveCloudDeliveryOptions(
+  config: RuntimeConfig,
+  persisted: { supabaseUrl: string | null; supabasePublishableKey: string | null },
+): { url: string | null; publishableKey: string | null } {
+  if (config.cloud.source === 'env') {
+    return { url: config.cloud.url, publishableKey: config.cloud.publishableKey };
+  }
+  if (persisted.supabaseUrl && persisted.supabasePublishableKey) {
+    return { url: persisted.supabaseUrl, publishableKey: persisted.supabasePublishableKey };
+  }
+  return { url: config.cloud.url, publishableKey: config.cloud.publishableKey };
 }
