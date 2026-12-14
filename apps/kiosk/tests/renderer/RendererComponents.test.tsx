@@ -1402,6 +1402,72 @@ describe('AdminSettings', () => {
       }
     }
   });
+
+  it('persists the Google Photos live sync toggle immediately while preserving connectedEmail', async () => {
+    const user = userEvent.setup();
+    const getGooglePhotosStatus = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        config: {
+          connectedEmail: 'photos@example.org',
+          albumId: 'album_event_2026',
+          albumTitle: 'Event 2026',
+          albumShareUrl: 'https://photos.app.goo.gl/event2026',
+          enabled: false,
+        },
+        stats: { syncedCount: 2, pendingCount: 0, failedCount: 0, lastSyncedAt: null },
+        hasRefreshToken: true,
+        hasCredentials: true,
+      },
+    });
+    const saveGooglePhotosConfig = vi.fn().mockResolvedValue({ ok: true, data: undefined });
+    const previousBridge = window.graceBooth;
+    window.graceBooth = {
+      admin: {
+        getGooglePhotosStatus,
+        saveGooglePhotosConfig,
+      },
+    } as unknown as NonNullable<typeof window.graceBooth>;
+
+    try {
+      render(
+        <AdminSettingsScreen
+          {...props}
+          settings={{
+            ...SETTINGS,
+            googlePhotos: {
+              connectedEmail: 'photos@example.org',
+              albumId: 'album_event_2026',
+              albumTitle: 'Event 2026',
+              albumShareUrl: 'https://photos.app.goo.gl/event2026',
+              enabled: false,
+            },
+          }}
+        />,
+      );
+
+      expect(await screen.findByText('photos@example.org')).toBeVisible();
+
+      const syncSwitch = screen.getByRole('switch', {
+        name: /enable google photos live sync/i,
+      });
+      await user.click(syncSwitch);
+
+      expect(syncSwitch).toHaveAttribute('aria-checked', 'true');
+      expect(saveGooglePhotosConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          enabled: true,
+          connectedEmail: 'photos@example.org',
+        }),
+      );
+    } finally {
+      if (previousBridge === undefined) {
+        delete window.graceBooth;
+      } else {
+        window.graceBooth = previousBridge;
+      }
+    }
+  });
 });
 
 describe('FrameImportDialog', () => {

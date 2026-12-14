@@ -53,4 +53,34 @@ describe('atomic local file writes', () => {
     expect(readdirSync(directory)).toEqual(['sealed-value']);
     expect(renameSync).toBeDefined();
   });
+
+  it('retries transient Windows EPERM and EBUSY rename locks before succeeding', () => {
+    directory = mkdtempSync(join(tmpdir(), 'grace-booth-atomic-test-'));
+    const target = join(directory, 'sealed-value');
+    writeFileSync(target, 'previous-session');
+
+    let renameAttempts = 0;
+    const windowsLockError = (code: 'EPERM' | 'EBUSY'): NodeJS.ErrnoException =>
+      Object.assign(new Error(`injected ${code} lock`), { code });
+
+    const operations: AtomicWriteOperations = {
+      open: openSync,
+      write: writeFileSync,
+      sync: fsyncSync,
+      close: closeSync,
+      rename: (oldPath, newPath) => {
+        renameAttempts += 1;
+        if (renameAttempts === 1) throw windowsLockError('EPERM');
+        if (renameAttempts === 2) throw windowsLockError('EBUSY');
+        renameSync(oldPath, newPath);
+      },
+      remove: rmSync,
+    };
+
+    writeFileAtomic(target, Buffer.from('rotated-session'), operations);
+
+    expect(renameAttempts).toBe(3);
+    expect(readFileSync(target, 'utf8')).toBe('rotated-session');
+    expect(readdirSync(directory)).toEqual(['sealed-value']);
+  });
 });
