@@ -6,12 +6,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  AdminHealth,
-  AdminSettings,
-  FrameLayout,
-  FrameSummary,
-  GalleryItem,
+import {
+  FRAME_ARTWORK_Z_INDEX,
+  type AdminHealth,
+  type AdminSettings,
+  type FrameLayout,
+  type FrameSummary,
+  type GalleryItem,
 } from '@grace-booth/shared';
 
 import { useState, type ComponentProps } from 'react';
@@ -27,6 +28,7 @@ import { posePromptForShot } from '../../src/renderer/capture-helpers';
 import { FrameImportDialog } from '../../src/renderer/components/FrameImportDialog';
 import { PasscodeDialog } from '../../src/renderer/components/PasscodeDialog';
 import { PhotoSlot } from '../../src/renderer/components/PhotoSlot';
+import { Photostrip } from '../../src/renderer/components/Photostrip';
 import { RecentGallery } from '../../src/renderer/components/RecentGallery';
 import { AttractScreen } from '../../src/renderer/screens/AttractScreen';
 import { CaptureScreen } from '../../src/renderer/screens/CaptureScreen';
@@ -908,10 +910,12 @@ describe('FrameEditor', () => {
     expect(fitFrameWithin(1000, 700, 1080, 1920)).toEqual({ width: 393.75, height: 700 });
   });
 
-  it('places layer controls above position and reports one-slot boundary actions', async () => {
+  it('places layer controls above position and moves a one-slot frame across frame artwork', async () => {
+    const onSave =
+      vi.fn<(frameId: string, name: string, slots: FrameLayout, revision: number) => void>();
     const user = userEvent.setup();
     const oneSlotFrame = { ...FRAME, width: 1920, height: 1080, slots: [FRAME.slots[0]!] };
-    render(<FrameEditor {...baseProps} frames={[oneSlotFrame]} onSave={() => undefined} />);
+    render(<FrameEditor {...baseProps} frames={[oneSlotFrame]} onSave={onSave} />);
 
     const bringForward = screen.getByRole('button', { name: 'Bring forward' });
     const positionLegend = screen.getByText('Position & scale (%)');
@@ -920,9 +924,124 @@ describe('FrameEditor', () => {
     ).toBeTruthy();
 
     await user.click(bringForward);
+    expect(screen.getByRole('status')).toHaveTextContent('Photo 1 moved above frame artwork.');
+    await user.click(screen.getByRole('button', { name: /save configuration/i }));
+    expect(onSave.mock.calls[0]?.[2][0]?.layerPlacement).toBe('above-frame');
+
+    await user.click(bringForward);
     expect(screen.getByRole('status')).toHaveTextContent('Photo 1 is already at the front.');
+
+    await user.click(screen.getByRole('button', { name: 'Send to back' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Photo 1 moved behind frame artwork.');
     await user.click(screen.getByRole('button', { name: 'Send to back' }));
     expect(screen.getByRole('status')).toHaveTextContent('Photo 1 is already at the back.');
+  });
+
+  it('moves a multi-slot frame across frame artwork and persists above-frame placement', async () => {
+    const onSave =
+      vi.fn<(frameId: string, name: string, slots: FrameLayout, revision: number) => void>();
+    const user = userEvent.setup();
+    render(<FrameEditor {...baseProps} frames={[FRAME]} onSave={onSave} />);
+
+    await user.click(screen.getByRole('button', { name: 'Bring to front' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Photo 1 moved above frame artwork.');
+
+    await user.click(screen.getByRole('tab', { name: 'Slot 3' }));
+    await user.click(screen.getByRole('button', { name: 'Bring forward' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Photo 3 moved above frame artwork.');
+
+    await user.click(screen.getByRole('button', { name: /save configuration/i }));
+    const saved = onSave.mock.calls[0]?.[2];
+    expect(saved?.find((slot) => slot.slotIndex === 1)?.layerPlacement).toBe('above-frame');
+    expect(saved?.find((slot) => slot.slotIndex === 3)?.layerPlacement).toBe('above-frame');
+    expect(saved?.find((slot) => slot.slotIndex === 2)?.layerPlacement).toBe('behind-frame');
+  });
+
+  it('updates and persists slot rotation via numeric input and quick preset buttons', async () => {
+    const onSave =
+      vi.fn<(frameId: string, name: string, slots: FrameLayout, revision: number) => void>();
+    const user = userEvent.setup();
+    render(<FrameEditor {...baseProps} frames={[FRAME]} onSave={onSave} />);
+
+    const rotationInput = screen.getByLabelText('rotation degrees');
+    fireEvent.change(rotationInput, { target: { value: '15' } });
+    expect(rotationInput).toHaveValue(15);
+
+    await user.click(screen.getByRole('button', { name: '+90°' }));
+    expect(rotationInput).toHaveValue(90);
+
+    await user.click(screen.getByRole('button', { name: '-90°' }));
+    expect(rotationInput).toHaveValue(-90);
+
+    await user.click(screen.getByRole('button', { name: '0°' }));
+    expect(rotationInput).toHaveValue(0);
+
+    fireEvent.change(rotationInput, { target: { value: '-12' } });
+    await user.click(screen.getByRole('button', { name: /save configuration/i }));
+    expect(onSave.mock.calls[0]?.[2][0]?.rotation).toBe(-12);
+  });
+
+  it('shows Frame artwork in the Layers panel and selects a slot when its layer row is clicked', async () => {
+    const user = userEvent.setup();
+    render(<FrameEditor {...baseProps} frames={[FRAME]} onSave={() => undefined} />);
+
+    const layersPanel = screen.getByTestId('frame-layers');
+    expect(layersPanel).toHaveTextContent('Frame artwork');
+    expect(layersPanel).toHaveTextContent('PNG');
+
+    await user.click(screen.getByRole('button', { name: 'Photo 2' }));
+    expect(screen.getByRole('heading', { name: 'Photo 2' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Slot 2' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('rotates a focused slot with bracket shortcuts and resets via the floating quick bar', async () => {
+    const onSave =
+      vi.fn<(frameId: string, name: string, slots: FrameLayout, revision: number) => void>();
+    const user = userEvent.setup();
+    render(<FrameEditor {...baseProps} frames={[FRAME]} onSave={onSave} />);
+
+    expect(screen.getByTestId('slot-rotate-handle')).toBeVisible();
+    const slotSurface = screen.getByRole('button', { name: 'Photo 1 preview' });
+    fireEvent.keyDown(slotSurface, { key: '}', shiftKey: true });
+    expect(screen.getByLabelText('rotation degrees')).toHaveValue(15);
+
+    await user.click(screen.getByRole('button', { name: 'Reset rotation' }));
+    expect(screen.getByLabelText('rotation degrees')).toHaveValue(0);
+
+    await user.click(screen.getByRole('button', { name: 'Quick bring forward' }));
+    await user.click(screen.getByRole('button', { name: /save configuration/i }));
+    expect(onSave.mock.calls[0]?.[2].map((slot) => slot.zIndex)).toEqual([1, 0, 2]);
+  });
+
+  it('renders Photostrip preview slots with rotation and layer z-index around frame artwork', () => {
+    const layeredFrame = {
+      ...FRAME,
+      slots: [
+        { ...FRAME.slots[0]!, rotation: -12, layerPlacement: 'behind-frame' as const, zIndex: 0 },
+        { ...FRAME.slots[1]!, rotation: 18, layerPlacement: 'above-frame' as const, zIndex: 1 },
+      ],
+    };
+
+    const { container } = render(
+      <Photostrip
+        captureUrls={['/a.jpg', '/b.jpg']}
+        frame={layeredFrame}
+        label="Layered strip preview"
+        variant="preview"
+      />,
+    );
+
+    const figures = container.querySelectorAll<HTMLElement>('.photostrip__slot');
+    const artwork = container.querySelector<HTMLImageElement>('.photostrip__artwork');
+    expect(figures).toHaveLength(2);
+    expect(Number(artwork?.style.zIndex)).toBe(FRAME_ARTWORK_Z_INDEX);
+
+    const behindSlot = figures[0]!;
+    const aboveSlot = figures[1]!;
+    expect(behindSlot.style.transform).toBe('rotate(-12deg)');
+    expect(Number(behindSlot.style.zIndex)).toBeLessThan(FRAME_ARTWORK_Z_INDEX);
+    expect(aboveSlot.style.transform).toBe('rotate(18deg)');
+    expect(Number(aboveSlot.style.zIndex)).toBeGreaterThan(FRAME_ARTWORK_Z_INDEX);
   });
 
   it('persists changed layer order for overlapping slots', async () => {

@@ -1,6 +1,11 @@
 import type { CSSProperties } from 'react';
 
-import type { FrameSlot, FrameSummary } from '@grace-booth/shared';
+import {
+  FRAME_ARTWORK_Z_INDEX,
+  slotCssZIndex,
+  type FrameSlot,
+  type FrameSummary,
+} from '@grace-booth/shared';
 
 import { RetryImage } from './DeliveryImage';
 import { PhotoSlot } from './PhotoSlot';
@@ -21,12 +26,18 @@ type PhotostripProps =
     };
 
 function slotStyle(slot: FrameSlot): CSSProperties {
-  return {
+  const style: CSSProperties = {
     height: `${slot.height * 100}%`,
     left: `${slot.x * 100}%`,
     top: `${slot.y * 100}%`,
     width: `${slot.width * 100}%`,
+    zIndex: slotCssZIndex(slot),
   };
+  if (Math.abs(slot.rotation) > 0.001) {
+    style.transform = `rotate(${slot.rotation}deg)`;
+    style.transformOrigin = 'center center';
+  }
+  return style;
 }
 
 export function Photostrip(props: PhotostripProps) {
@@ -43,7 +54,9 @@ export function Photostrip(props: PhotostripProps) {
     );
   }
 
-  const slots = [...props.frame.slots].sort((left, right) => left.zIndex - right.zIndex);
+  const slots = [...props.frame.slots].sort(
+    (left, right) => slotCssZIndex(left) - slotCssZIndex(right),
+  );
   const aspect = props.frame.width / props.frame.height;
   const previewStyle = {
     '--frame-preview-aspect': aspect,
@@ -75,6 +88,7 @@ export function Photostrip(props: PhotostripProps) {
         alt=""
         aria-hidden="true"
         draggable="false"
+        style={{ zIndex: FRAME_ARTWORK_Z_INDEX }}
       />
     </div>
   );
