@@ -1,6 +1,3 @@
-import { ArrowRight, Eye, EyeSlash, X } from '@grace-booth/ui';
-import { useId, useRef, useState } from 'react';
-
 import {
   Button,
   Dialog,
@@ -11,13 +8,17 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  Eye,
+  EyeSlash,
   Field,
   FieldDescription,
   FieldLabel,
   Form,
   Input,
+  X,
   type DialogTone,
 } from '@grace-booth/ui';
+import { useId, useRef, useState } from 'react';
 
 type PasscodeDialogProps = {
   busy?: boolean;
@@ -63,8 +64,14 @@ export function PasscodeDialog({
   const description = isBootstrap
     ? 'Create a shared passcode with at least 8 characters.'
     : mode === 'restart'
-      ? 'Enter the operator passcode to restart this session safely.'
-      : 'Enter the shared operator passcode.';
+      ? 'Enter the operator passcode to restart this session.'
+      : 'Enter the shared operator passcode to continue.';
+
+  const submitLabel = isBootstrap
+    ? 'Save passcode'
+    : mode === 'restart'
+      ? 'Restart session'
+      : 'Unlock';
 
   const submit = (event?: React.SyntheticEvent) => {
     event?.preventDefault();
@@ -93,19 +100,15 @@ export function PasscodeDialog({
       open
     >
       <DialogPopup
-        className="passcode-dialog"
+        className={`passcode-dialog${isBootstrap ? ' passcode-dialog--bootstrap' : ''}`}
         finalFocus={() => openerRef.current}
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-lg"
         showCloseButton={false}
         tone={tone}
       >
         <DialogHeader
           className={`passcode-dialog__header${dismissible ? '' : ' passcode-dialog__header--locked'}`}
         >
-          <div>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </div>
           {dismissible ? (
             <DialogClose
               disabled={busy}
@@ -119,19 +122,23 @@ export function PasscodeDialog({
                 />
               }
             >
-              <X aria-hidden="true" weight="bold" />
+              <X aria-hidden="true" size={16} weight="bold" />
             </DialogClose>
           ) : null}
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <Form className="contents" noValidate onSubmit={submit}>
           <DialogPanel className="passcode-dialog__form">
             {displayedError ? (
-              <div className="form-error" id={errorId} role="alert">
+              <div className="form-error passcode-dialog__error" id={errorId} role="alert">
                 {displayedError}
               </div>
             ) : null}
             <Field className="passcode-field" name="passcode">
-              <FieldLabel>Passcode</FieldLabel>
+              <FieldLabel className={isBootstrap ? 'passcode-field__label' : 'sr-only'}>
+                Passcode
+              </FieldLabel>
               <div className="password-field">
                 <Input
                   aria-describedby={displayedError ? errorId : undefined}
@@ -146,7 +153,7 @@ export function PasscodeDialog({
                     if (localError) setLocalError(null);
                     onClearError?.();
                   }}
-                  placeholder=" "
+                  placeholder={isBootstrap ? 'Enter at least 8 characters' : 'Enter passcode'}
                   required
                   type={showPasscode ? 'text' : 'password'}
                   value={passcode}
@@ -160,61 +167,56 @@ export function PasscodeDialog({
                   variant="ghost"
                 >
                   {showPasscode ? (
-                    <EyeSlash aria-hidden="true" weight="bold" />
+                    <EyeSlash aria-hidden="true" size={18} weight="bold" />
                   ) : (
-                    <Eye aria-hidden="true" weight="bold" />
+                    <Eye aria-hidden="true" size={18} weight="bold" />
                   )}
                 </Button>
-                {mode === 'login' ? (
-                  <Button
-                    aria-label="Unlock"
-                    className="password-field__submit"
-                    loading={busy}
-                    size="icon"
-                    type="submit"
-                    variant="ghost"
-                  >
-                    <ArrowRight aria-hidden="true" />
-                  </Button>
-                ) : null}
               </div>
-              <FieldDescription>Use at least {MIN_PASSCODE_LENGTH} characters.</FieldDescription>
+              <FieldDescription className="passcode-field__hint">
+                Use at least {MIN_PASSCODE_LENGTH} characters.
+              </FieldDescription>
             </Field>
             {isBootstrap ? (
               <Field className="passcode-field" name="confirmation">
-                <FieldLabel>Confirm passcode</FieldLabel>
-                <Input
-                  aria-describedby={displayedError ? errorId : undefined}
-                  aria-invalid={Boolean(displayedError)}
-                  autoComplete="new-password"
-                  id="operator-passcode-confirmation"
-                  maxLength={64}
-                  minLength={MIN_PASSCODE_LENGTH}
-                  onChange={(event) => {
-                    setConfirmation(event.target.value);
-                    if (localError) setLocalError(null);
-                    onClearError?.();
-                  }}
-                  placeholder=" "
-                  required
-                  type={showPasscode ? 'text' : 'password'}
-                  value={confirmation}
-                />
+                <FieldLabel className="passcode-field__label">Confirm passcode</FieldLabel>
+                <div className="password-field">
+                  <Input
+                    aria-describedby={displayedError ? errorId : undefined}
+                    aria-invalid={Boolean(displayedError)}
+                    autoComplete="new-password"
+                    id="operator-passcode-confirmation"
+                    maxLength={64}
+                    minLength={MIN_PASSCODE_LENGTH}
+                    onChange={(event) => {
+                      setConfirmation(event.target.value);
+                      if (localError) setLocalError(null);
+                      onClearError?.();
+                    }}
+                    placeholder="Re-enter passcode"
+                    required
+                    type={showPasscode ? 'text' : 'password'}
+                    value={confirmation}
+                  />
+                </div>
               </Field>
             ) : null}
           </DialogPanel>
-          {mode === 'login' ? null : (
-            <DialogFooter className="passcode-dialog__actions">
-              {dismissible ? (
-                <DialogClose disabled={busy} render={<Button type="button" variant="secondary" />}>
-                  Cancel
-                </DialogClose>
-              ) : null}
-              <Button loading={busy} type="submit">
-                {mode === 'restart' ? 'Restart session' : 'Save passcode'}
-              </Button>
-            </DialogFooter>
-          )}
+          <DialogFooter className="passcode-dialog__actions">
+            <Button className="passcode-dialog__submit" loading={busy} type="submit" wide>
+              {submitLabel}
+            </Button>
+            {mode === 'restart' && dismissible ? (
+              <DialogClose
+                disabled={busy}
+                render={
+                  <Button className="passcode-dialog__cancel" type="button" variant="ghost" wide />
+                }
+              >
+                Cancel
+              </DialogClose>
+            ) : null}
+          </DialogFooter>
         </Form>
       </DialogPopup>
     </Dialog>
