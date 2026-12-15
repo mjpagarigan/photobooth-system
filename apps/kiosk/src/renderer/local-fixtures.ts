@@ -16,6 +16,8 @@ export const DEFAULT_FRAME_LAYOUT = [
     y: 0.295556,
     width: 0.538333,
     height: 0.142778,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
   {
@@ -26,6 +28,8 @@ export const DEFAULT_FRAME_LAYOUT = [
     y: 0.491667,
     width: 0.553333,
     height: 0.147778,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
   {
@@ -36,6 +40,8 @@ export const DEFAULT_FRAME_LAYOUT = [
     y: 0.742778,
     width: 0.465,
     height: 0.126667,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
 ] satisfies FrameLayout;
@@ -49,6 +55,8 @@ export const ANNIVERSARY_FRAME_LAYOUT = [
     y: 0.28,
     width: 0.86,
     height: 0.166111,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
   {
@@ -59,6 +67,8 @@ export const ANNIVERSARY_FRAME_LAYOUT = [
     y: 0.487778,
     width: 0.86,
     height: 0.166667,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
   {
@@ -69,6 +79,8 @@ export const ANNIVERSARY_FRAME_LAYOUT = [
     y: 0.696667,
     width: 0.86,
     height: 0.166667,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
 ] satisfies FrameLayout;

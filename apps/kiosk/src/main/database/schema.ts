@@ -78,6 +78,10 @@ export const frameSlots = sqliteTable(
     y: real('y').notNull(),
     width: real('width').notNull(),
     height: real('height').notNull(),
+    rotation: real('rotation').notNull().default(0),
+    layerPlacement: text('layer_placement', { enum: ['behind-frame', 'above-frame'] })
+      .notNull()
+      .default('behind-frame'),
     cropMode: text('crop_mode', { enum: ['crop-to-fill', 'fit'] }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.frameId, table.slotIndex] })],

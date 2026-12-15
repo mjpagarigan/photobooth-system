@@ -644,4 +644,90 @@ describe('checked-in local migration', () => {
       expect(caught).toMatchObject({ code: 'invalid_day_window' });
     }
   });
+
+  it('upgrades a 0000..0015 database to 0016 with slot defaults and persists rotation and layerPlacement', () => {
+    const workDir = mkdtempSync(join(tmpdir(), 'grace-booth-upgrade16-'));
+    extraTempDirs.push(workDir);
+    const preMigrationsDir = mkdtempSync(join(tmpdir(), 'grace-booth-pre16-'));
+    extraTempDirs.push(preMigrationsDir);
+
+    for (const file of readdirSync(MIGRATIONS_DIR)) {
+      if (file.endsWith('.sql') && file < '0016_') {
+        copyFileSync(join(MIGRATIONS_DIR, file), join(preMigrationsDir, file));
+      }
+    }
+
+    const dbPath = join(workDir, 'booth.sqlite');
+    const frameId = randomUUID();
+    const preDb = openBoothDatabase(dbPath, preMigrationsDir);
+    try {
+      preDb.raw
+        .prepare(
+          `INSERT INTO frames
+            (id, name, encrypted_path, width, height, byte_size, sha256, revision, created_at, updated_at)
+          VALUES (?, 'Pre-0016 Frame', 'frames/pre16.gbv', 1800, 1200, 100, ?, 0, 1, 1)`,
+        )
+        .run(frameId, 'e'.repeat(64));
+      preDb.raw
+        .prepare(
+          `INSERT INTO frame_slots (frame_id, slot_index, z_index, name, x, y, width, height, crop_mode)
+          VALUES (?, 1, 0, 'Photo 1', 0.1, 0.1, 0.8, 0.8, 'crop-to-fill')`,
+        )
+        .run(frameId);
+    } finally {
+      preDb.close();
+    }
+
+    const upgraded = openBoothDatabase(dbPath, MIGRATIONS_DIR);
+    try {
+      const repo = new LocalRepository(upgraded);
+      const migrated = repo.getFrame(frameId);
+      expect(migrated?.slots).toHaveLength(1);
+      expect(migrated?.slots[0]).toMatchObject({
+        slotIndex: 1,
+        rotation: 0,
+        layerPlacement: 'behind-frame',
+      });
+
+      const updated = repo.updateFrameLayout(
+        frameId,
+        [
+          {
+            slotIndex: 1,
+            zIndex: 0,
+            name: 'Photo 1',
+            x: 0.1,
+            y: 0.1,
+            width: 0.8,
+            height: 0.8,
+            rotation: -35.5,
+            layerPlacement: 'above-frame',
+            cropMode: 'crop-to-fill',
+          },
+        ],
+        migrated!.revision,
+      );
+      expect(updated.slots[0]).toMatchObject({
+        rotation: -35.5,
+        layerPlacement: 'above-frame',
+      });
+      expect(repo.getFrame(frameId)?.slots[0]).toMatchObject({
+        rotation: -35.5,
+        layerPlacement: 'above-frame',
+      });
+
+      expect(() =>
+        upgraded.raw
+          .prepare('UPDATE frame_slots SET rotation = 200 WHERE frame_id = ?')
+          .run(frameId),
+      ).toThrow();
+      expect(() =>
+        upgraded.raw
+          .prepare("UPDATE frame_slots SET layer_placement = 'middle' WHERE frame_id = ?")
+          .run(frameId),
+      ).toThrow();
+    } finally {
+      upgraded.close();
+    }
+  });
 });

@@ -1564,8 +1564,8 @@ export class LocalRepository {
   private insertFrameSlots(frameId: string, slots: FrameLayout): void {
     const statement = this.database.raw.prepare(
       `INSERT INTO frame_slots
-        (frame_id, slot_index, z_index, name, x, y, width, height, crop_mode)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (frame_id, slot_index, z_index, name, x, y, width, height, rotation, layer_placement, crop_mode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const slot of slots) {
       statement.run(
@@ -1577,6 +1577,8 @@ export class LocalRepository {
         slot.y,
         slot.width,
         slot.height,
+        slot.rotation,
+        slot.layerPlacement,
         slot.cropMode,
       );
     }
@@ -1618,7 +1620,7 @@ function loadFrameRows(database: BoothDatabase, suffix: string, params: unknown[
   const placeholders = rows.map(() => '?').join(',');
   const allSlots = database.raw
     .prepare(
-      `SELECT frame_id, slot_index, z_index, name, x, y, width, height, crop_mode
+      `SELECT frame_id, slot_index, z_index, name, x, y, width, height, rotation, layer_placement, crop_mode
       FROM frame_slots WHERE frame_id IN (${placeholders}) ORDER BY slot_index`,
     )
     .all(...rows.map((r) => String((r as Record<string, unknown>).id))) as Record<
@@ -1635,6 +1637,8 @@ function loadFrameRows(database: BoothDatabase, suffix: string, params: unknown[
       y: number;
       width: number;
       height: number;
+      rotation: number;
+      layerPlacement: string;
       cropMode: string;
     }[]
   >();
@@ -1653,6 +1657,8 @@ function loadFrameRows(database: BoothDatabase, suffix: string, params: unknown[
       y: Number(slot.y),
       width: Number(slot.width),
       height: Number(slot.height),
+      rotation: Number(slot.rotation),
+      layerPlacement: String(slot.layer_placement),
       cropMode: String(slot.crop_mode),
     });
   }

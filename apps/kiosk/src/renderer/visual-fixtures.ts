@@ -90,6 +90,8 @@ const FOUR_SLOT_FRAME_LAYOUT: FrameSummary['slots'] = [
     y: 0.07,
     width: 0.43,
     height: 0.39,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
   {
@@ -100,6 +102,8 @@ const FOUR_SLOT_FRAME_LAYOUT: FrameSummary['slots'] = [
     y: 0.07,
     width: 0.43,
     height: 0.39,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
   {
@@ -110,6 +114,8 @@ const FOUR_SLOT_FRAME_LAYOUT: FrameSummary['slots'] = [
     y: 0.5,
     width: 0.43,
     height: 0.39,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
   {
@@ -120,6 +126,8 @@ const FOUR_SLOT_FRAME_LAYOUT: FrameSummary['slots'] = [
     y: 0.5,
     width: 0.43,
     height: 0.39,
+    rotation: 0,
+    layerPlacement: 'behind-frame',
     cropMode: 'crop-to-fill',
   },
 ];

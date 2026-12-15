@@ -264,6 +264,8 @@ async function startApplication(): Promise<void> {
             y: 0,
             width: 1,
             height: 1,
+            rotation: 0,
+            layerPlacement: 'behind-frame',
             cropMode: 'crop-to-fill',
           },
         ]);

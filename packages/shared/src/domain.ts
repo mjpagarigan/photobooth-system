@@ -73,6 +73,9 @@ export function isCaptureScreen(screen: GuestScreen): screen is CaptureScreenPha
 export const CropModeSchema = z.enum(['crop-to-fill', 'fit']);
 export type CropMode = z.infer<typeof CropModeSchema>;
 
+export const SlotLayerPlacementSchema = z.enum(['behind-frame', 'above-frame']);
+export type SlotLayerPlacement = z.infer<typeof SlotLayerPlacementSchema>;
+
 export const FrameSlotSchema = z
   .object({
     slotIndex: z.number().int().min(MIN_FRAME_SLOTS).max(MAX_FRAME_SLOTS),
@@ -87,6 +90,8 @@ export const FrameSlotSchema = z
     y: z.number().min(0).max(1),
     width: z.number().min(0.001).max(1),
     height: z.number().min(0.001).max(1),
+    rotation: z.number().min(-180).max(180).default(0),
+    layerPlacement: SlotLayerPlacementSchema.default('behind-frame'),
     cropMode: CropModeSchema,
   })
   .strict()

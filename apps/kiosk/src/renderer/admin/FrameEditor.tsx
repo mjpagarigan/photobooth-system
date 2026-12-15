@@ -772,6 +772,8 @@ function starterSlots(count: number, width: number, height: number): FrameLayout
     y: inset + Math.floor(index / columns) * (slotHeight + gutter),
     width: slotWidth,
     height: slotHeight,
+    rotation: 0,
+    layerPlacement: 'behind-frame' as const,
     cropMode: 'crop-to-fill' as const,
   }));
 }
