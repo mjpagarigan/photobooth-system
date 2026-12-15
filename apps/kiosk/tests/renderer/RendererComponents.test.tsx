@@ -14,7 +14,12 @@ import type {
   GalleryItem,
 } from '@grace-booth/shared';
 
-import { AdminSettings as AdminSettingsScreen } from '../../src/renderer/admin/AdminSettings';
+import { useState, type ComponentProps } from 'react';
+import {
+  AdminSettings as SettingsPane,
+  SettingsNavigation,
+  type SettingsSection,
+} from '../../src/renderer/admin/AdminSettings';
 import { AdminShell } from '../../src/renderer/admin/AdminShell';
 import { FrameEditor } from '../../src/renderer/admin/FrameEditor';
 import { fitFrameWithin } from '../../src/renderer/admin/frame-editor-layout';
@@ -1132,6 +1137,22 @@ describe('AdminShell', () => {
   });
 });
 
+function AdminSettingsScreen(
+  props: Omit<ComponentProps<typeof SettingsPane>, 'section' | 'navigate'>,
+) {
+  const [section, navigate] = useState<SettingsSection>('overview');
+  return (
+    <>
+      <SettingsNavigation
+        section={section}
+        navigate={navigate}
+        failures={props.jobs.filter((job) => job.state === 'failed').length}
+      />
+      <SettingsPane {...props} section={section} navigate={navigate} />
+    </>
+  );
+}
+
 describe('AdminSettings', () => {
   const props = {
     health: HEALTH,
@@ -1144,6 +1165,27 @@ describe('AdminSettings', () => {
     onSaveSettings: vi.fn(),
     settings: SETTINGS,
   };
+
+  it('shows pending and missing checks without a false success, and surfaces failed diagnostics', () => {
+    const { rerender } = render(<AdminSettingsScreen {...props} health={null} busy />);
+    expect(screen.getByText('Checking system status…')).toBeVisible();
+    rerender(<AdminSettingsScreen {...props} health={null} />);
+    expect(screen.getByText('Status unavailable')).toBeVisible();
+    const healthy = { ...HEALTH, cloud: { ...HEALTH.cloud, state: 'healthy' as const } };
+    rerender(
+      <AdminSettingsScreen
+        {...props}
+        health={{
+          ...healthy,
+          database: { ...HEALTH.database, state: 'unavailable', message: 'Database check failed.' },
+        }}
+      />,
+    );
+    expect(screen.getByText('Database check failed.')).toBeVisible();
+    expect(screen.getByText('1 system needs attention')).toBeVisible();
+    rerender(<AdminSettingsScreen {...props} health={healthy} error="Refresh failed" />);
+    expect(screen.queryByText('All checks passed')).toBeNull();
+  });
 
   it('includes an offline printer in the overview and avoids guessing margins', () => {
     render(
@@ -1161,6 +1203,7 @@ describe('AdminSettings', () => {
     );
     expect(screen.getByText('2 systems need attention')).toBeVisible();
     expect(screen.getByText('Printer offline.')).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'Printer' }));
     expect(screen.getByText(/Choose a printer to check paper sizes/)).toBeInTheDocument();
   });
 
@@ -1172,6 +1215,7 @@ describe('AdminSettings', () => {
         settings={{ ...SETTINGS, lan: { ...SETTINGS.lan, enabled: true } }}
       />,
     );
+    fireEvent.click(screen.getByRole('link', { name: 'Network' }));
     const portInput = screen.getByLabelText('Port');
     fireEvent.change(portInput, { target: { value: '80' } });
     await user.click(screen.getByRole('button', { name: 'Save settings' }));
@@ -1187,6 +1231,7 @@ describe('AdminSettings', () => {
     render(<AdminSettingsScreen {...props} />);
     expect(screen.getByText(/Photos 60 days · Links 30 days/)).toBeVisible();
     expect(screen.queryByRole('spinbutton', { name: /retention/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Security & Cloud' }));
     expect(screen.getByLabelText('Current passcode')).toHaveAttribute('maxLength', '64');
     expect(screen.getByLabelText('New passcode')).toHaveAttribute('maxLength', '64');
     expect(screen.getByLabelText('Confirm passcode')).toHaveAttribute('maxLength', '64');
@@ -1196,6 +1241,7 @@ describe('AdminSettings', () => {
     const user = userEvent.setup();
     const onSaveSettings = vi.fn();
     render(<AdminSettingsScreen {...props} onSaveSettings={onSaveSettings} />);
+    fireEvent.click(screen.getByRole('link', { name: 'Network' }));
     const input = screen.getByLabelText('Recruitment button text');
 
     fireEvent.change(input, { target: { value: '   ' } });
@@ -1212,6 +1258,7 @@ describe('AdminSettings', () => {
     const user = userEvent.setup();
     const onSaveSettings = vi.fn();
     render(<AdminSettingsScreen {...props} onSaveSettings={onSaveSettings} />);
+    fireEvent.click(screen.getByRole('link', { name: 'Network' }));
     fireEvent.change(screen.getByLabelText('Recruitment button text'), {
       target: { value: '  Sumali sa ministeryo 🙌  ' },
     });
@@ -1252,6 +1299,7 @@ describe('AdminSettings', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('link', { name: 'Capture' }));
     expect(screen.getByTestId('capture-active-frame')).toHaveTextContent(
       '4R Celebration (4 slots)',
     );
@@ -1300,8 +1348,10 @@ describe('AdminSettings', () => {
       updatedAt: 2,
     };
     const { rerender } = render(<AdminSettingsScreen {...props} jobs={[failedJob]} />);
+    fireEvent.click(screen.getByRole('link', { name: 'Upload queue' }));
     expect(screen.getByText('1 failed upload needs attention.')).toBeVisible();
     expect(screen.getByText('1 recent job')).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'Network' }));
     expect(screen.getByText('TLS certificate required before LAN access')).toHaveClass(
       'certificate-state--warning',
     );
@@ -1354,6 +1404,7 @@ describe('AdminSettings', () => {
     try {
       render(<AdminSettingsScreen {...props} />);
 
+      fireEvent.click(screen.getByRole('link', { name: 'Google Photos' }));
       expect(await screen.findByText('shared@example.org')).toBeVisible();
       expect(screen.getByText('4')).toBeVisible();
 
@@ -1446,6 +1497,7 @@ describe('AdminSettings', () => {
         />,
       );
 
+      fireEvent.click(screen.getByRole('link', { name: 'Google Photos' }));
       expect(await screen.findByText('photos@example.org')).toBeVisible();
 
       const syncSwitch = screen.getByRole('switch', {
@@ -1636,6 +1688,7 @@ describe('empty frame library states', () => {
     );
     expect(screen.getByText(/none configured/i)).toBeVisible();
     expect(screen.getByText(/add a frame in frame editor/i)).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'Capture' }));
     expect(screen.getByTestId('capture-active-frame')).toHaveTextContent(
       'No active frame configured',
     );

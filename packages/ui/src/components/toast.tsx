@@ -21,10 +21,12 @@ export type ToastPosition =
   | 'bottom-right';
 
 function Toasts({
+  label,
   portalProps,
   position,
 }: {
   portalProps?: React.ComponentProps<typeof Toast.Portal>;
+  label?: string;
   position: ToastPosition;
 }): React.ReactElement {
   const { toasts } = Toast.useToastManager();
@@ -32,6 +34,7 @@ function Toasts({
   return (
     <Toast.Portal {...portalProps}>
       <Toast.Viewport
+        {...(label ? { 'aria-label': label } : {})}
         className={cn(
           'fixed z-[70] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 outline-none',
           position.startsWith('top') ? 'top-4' : 'bottom-4',
@@ -110,7 +113,11 @@ export function AnchoredToastProvider({
   return (
     <Toast.Provider toastManager={anchoredToastManager} {...props}>
       {children}
-      <Toasts {...(portalProps ? { portalProps } : {})} position="bottom-center" />
+      <Toasts
+        label="Contextual notifications"
+        {...(portalProps ? { portalProps } : {})}
+        position="bottom-center"
+      />
     </Toast.Provider>
   );
 }

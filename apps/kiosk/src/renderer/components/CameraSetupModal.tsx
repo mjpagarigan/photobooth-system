@@ -240,13 +240,13 @@ export function CameraSetupModal({ isOpen, onClose, onCameraSaved }: CameraSetup
     <Dialog onOpenChange={(open) => !open && !saving && onClose()} open={isOpen}>
       <DialogPopup
         className="camera-setup-dialog"
-        maxWidthClass="max-w-4xl"
+        maxWidthClass="max-w-5xl"
         showCloseButton={false}
       >
         <DialogHeader className="camera-setup-dialog__header">
           <DialogTitle>Camera configuration</DialogTitle>
           <DialogDescription className="camera-setup-dialog__subtitle">
-            Make sure guests are centered and well lit.
+            Choose a source and check the preview before saving.
           </DialogDescription>
           <DialogClose
             disabled={saving}
@@ -298,217 +298,35 @@ export function CameraSetupModal({ isOpen, onClose, onCameraSaved }: CameraSetup
                       <span className="camera-source-card__title">{option.title}</span>
                       <span className="camera-source-card__desc">{option.description}</span>
                     </span>
+                    {active && <CheckCircle className="camera-source-check" aria-hidden="true" />}
                   </label>
                 );
               })}
             </RadioGroup>
           </Fieldset>
 
-          {nikonSelected && (
-            <div className="camera-webcam-section">
-              <Alert className="camera-info-card camera-nikon-banner">
-                <div className="toggle-row">
-                  <div className="camera-info-card__badge">
-                    {cameraStatus?.adapter === 'nikon' && cameraStatus.state === 'ready' ? (
-                      <CheckCircle size={20} weight="bold" />
-                    ) : (
-                      <WarningCircle size={20} weight="bold" />
-                    )}
-                    <span>
-                      {cameraStatus?.adapter === 'nikon'
-                        ? cameraStatus.state === 'ready'
-                          ? 'Nikon USB shutter ready'
-                          : 'Nikon USB camera not connected'
-                        : 'Nikon DSLR over single 8-pin USB cable'}
-                    </span>
-                  </div>
-                  <Button
-                    title="Refresh Nikon USB status"
-                    aria-label="Refresh Nikon USB status"
-                    onClick={() => void loadCameras()}
-                    disabled={loading}
-                    size="icon"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <ArrowsClockwise className={loading ? 'spin' : ''} size={18} weight="bold" />
-                  </Button>
-                </div>
-                <p>
-                  {cameraStatus?.adapter === 'nikon'
-                    ? cameraStatus.operatorMessage
-                    : 'Connect only the 8-pin USB cable and set the camera dial to M, A, S, or P. Unplug any HDMI cable from the camera.'}
-                </p>
-              </Alert>
-
-              <div className="camera-preview-container">
-                <div className="camera-preview-box">
-                  {nikonPreview.frameUrl ? (
-                    <img
-                      className="camera-preview-video"
-                      src={nikonPreview.frameUrl}
-                      alt="Nikon USB live preview"
-                    />
-                  ) : null}
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--tl"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--tr"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--bl"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--br"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  {!nikonPreview.ready && (
-                    <div className="camera-preview-overlay">
-                      <span>Starting Nikon USB Live View…</span>
+          <div className="camera-source-settings">
+            {nikonSelected && (
+              <div className="camera-webcam-section">
+                <Alert className="camera-info-card camera-nikon-banner">
+                  <div className="toggle-row">
+                    <div className="camera-info-card__badge">
+                      {cameraStatus?.adapter === 'nikon' && cameraStatus.state === 'ready' ? (
+                        <CheckCircle size={20} weight="bold" />
+                      ) : (
+                        <WarningCircle size={20} weight="bold" />
+                      )}
+                      <span>
+                        {cameraStatus?.adapter === 'nikon'
+                          ? cameraStatus.state === 'ready'
+                            ? 'Nikon USB shutter ready'
+                            : 'Nikon USB camera not connected'
+                          : 'Nikon DSLR over single 8-pin USB cable'}
+                      </span>
                     </div>
-                  )}
-                </div>
-                <div
-                  className={`camera-preview-caption camera-preview-caption--${nikonPreview.ready ? 'ready' : 'initializing'}`}
-                  role="status"
-                  aria-live="polite"
-                >
-                  <span>
-                    Live preview:{' '}
-                    <strong>
-                      {nikonPreview.resolution
-                        ? `${nikonPreview.resolution.width} × ${nikonPreview.resolution.height}`
-                        : 'Waiting for Nikon'}
-                    </strong>
-                  </span>
-                  <span>
-                    Still capture: <strong>Full sensor JPEG over USB</strong>
-                  </span>
-                  <span>
-                    {nikonPreview.ready
-                      ? 'USB Live View connected.'
-                      : 'Starting Nikon Live View stream…'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {webcamSelected && (
-            <div className="camera-webcam-section camera-webcam-controls">
-              <div className="camera-preview-container">
-                <div className="camera-preview-box">
-                  <video
-                    ref={cameraStream.videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="camera-preview-video"
-                    style={{ scale: zoomPercent / 100 }}
-                  />
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--tl"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--tr"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--bl"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  <div
-                    className="camera-preview-box__crosshair camera-preview-box__crosshair--br"
-                    aria-hidden="true"
-                  >
-                    +
-                  </div>
-                  {cameraStream.acquisitionState === 'initializing' && (
-                    <div className="camera-preview-overlay">
-                      <span>Preparing USB Streaming preview…</span>
-                    </div>
-                  )}
-                  {cameraFailure && (
-                    <div
-                      className="camera-preview-overlay camera-preview-overlay--warning"
-                      role="alert"
-                    >
-                      <WarningCircle size={24} weight="bold" />
-                      <span>{cameraFailure.problem}</span>
-                    </div>
-                  )}
-                </div>
-                <div
-                  className={`camera-preview-caption camera-preview-caption--${cameraStream.acquisitionState}`}
-                  role={cameraFailure ? 'alert' : 'status'}
-                  aria-live="polite"
-                >
-                  <span>
-                    Actual:{' '}
-                    <strong>
-                      {cameraStream.resolution
-                        ? `${cameraStream.resolution.width} × ${cameraStream.resolution.height}`
-                        : 'Waiting for camera'}
-                    </strong>
-                  </span>
-                  <span>
-                    Requested:{' '}
-                    <strong>
-                      {CAMERA_RESOLUTION_DIMENSIONS[selectedResolution].width} ×{' '}
-                      {CAMERA_RESOLUTION_DIMENSIONS[selectedResolution].height}
-                    </strong>
-                  </span>
-                  <span>
-                    {cameraFailure
-                      ? cameraFailure.remedy
-                      : cameraStream.acquisitionState === 'ready'
-                        ? 'Live preview connected.'
-                        : 'Negotiating the selected camera mode.'}
-                  </span>
-                </div>
-              </div>
-              <div className="camera-select-grid">
-                <Field className="camera-device-select-row">
-                  <FieldLabel>Camera device</FieldLabel>
-                  <div className="select-with-refresh">
-                    <Select
-                      items={deviceItems}
-                      value={selectedDeviceId ?? ''}
-                      onValueChange={(value) => setSelectedDeviceId(value ?? null)}
-                    >
-                      <SelectTrigger aria-label="Camera device">
-                        <SelectValue placeholder="Default system webcam" />
-                      </SelectTrigger>
-                      <SelectPopup positionerProps={{ alignItemWithTrigger: false }}>
-                        {deviceItems.map((item) => (
-                          <SelectItem key={item.value ? item.value : 'default'} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
-                      </SelectPopup>
-                    </Select>
                     <Button
-                      title="Refresh camera devices"
-                      aria-label="Refresh camera devices"
+                      title="Refresh Nikon USB status"
+                      aria-label="Refresh Nikon USB status"
                       onClick={() => void loadCameras()}
                       disabled={loading}
                       size="icon"
@@ -518,113 +336,308 @@ export function CameraSetupModal({ isOpen, onClose, onCameraSaved }: CameraSetup
                       <ArrowsClockwise className={loading ? 'spin' : ''} size={18} weight="bold" />
                     </Button>
                   </div>
-                </Field>
+                  <p>
+                    {cameraStatus?.adapter === 'nikon'
+                      ? cameraStatus.operatorMessage
+                      : 'Connect only the 8-pin USB cable and set the camera dial to M, A, S, or P. Unplug any HDMI cable from the camera.'}
+                  </p>
+                </Alert>
 
-                <Field className="camera-device-select-row">
-                  <FieldLabel>Capture resolution</FieldLabel>
-                  <Select
-                    items={RESOLUTION_ITEMS}
-                    value={selectedResolution}
-                    onValueChange={(value) => value !== null && setSelectedResolution(value)}
-                  >
-                    <SelectTrigger aria-label="Capture resolution">
-                      <SelectValue placeholder="Select resolution" />
-                    </SelectTrigger>
-                    <SelectPopup positionerProps={{ alignItemWithTrigger: false }}>
-                      {RESOLUTION_ITEMS.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </Field>
-              </div>
-
-              <Field className="camera-device-select-row">
-                <div className="toggle-row">
-                  <FieldLabel htmlFor={zoomInputId}>Camera zoom</FieldLabel>
-                  <span aria-hidden="true">{zoomPercent}%</span>
-                </div>
-                <input
-                  id={zoomInputId}
-                  className="camera-zoom-slider"
-                  type="range"
-                  min={CAMERA_ZOOM_DEFAULT}
-                  max={CAMERA_ZOOM_MAX}
-                  value={zoomPercent}
-                  aria-valuetext={`${zoomPercent}%`}
-                  aria-describedby={`${zoomInputId}-description`}
-                  onChange={(event) => setZoomPercent(event.currentTarget.valueAsNumber)}
-                />
-                <FieldDescription id={`${zoomInputId}-description`}>
-                  Crop in from the center to reduce black borders in new photos.
-                </FieldDescription>
-              </Field>
-
-              <Field className="camera-device-select-row">
-                <div className="toggle-row">
-                  <div>
-                    <FieldLabel>Keep webcam always active</FieldLabel>
-                    <FieldDescription>
-                      Keeps the webcam warm invisibly throughout the guest flow for faster captures.
-                    </FieldDescription>
+                <div className="camera-preview-container">
+                  <div className="camera-preview-box">
+                    {nikonPreview.frameUrl ? (
+                      <img
+                        className="camera-preview-video"
+                        src={nikonPreview.frameUrl}
+                        alt="Nikon USB live preview"
+                      />
+                    ) : null}
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--tl"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--tr"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--bl"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--br"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    {!nikonPreview.ready && (
+                      <div className="camera-preview-overlay">
+                        <span>Starting Nikon USB Live View…</span>
+                      </div>
+                    )}
                   </div>
-                  <Switch checked={alwaysActive} onCheckedChange={setAlwaysActive} />
+                  <div
+                    className={`camera-preview-caption camera-preview-caption--${nikonPreview.ready ? 'ready' : 'initializing'}`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span>
+                      Live preview:{' '}
+                      <strong>
+                        {nikonPreview.resolution
+                          ? `${nikonPreview.resolution.width} × ${nikonPreview.resolution.height}`
+                          : 'Waiting for Nikon'}
+                      </strong>
+                    </span>
+                    <span>
+                      Still capture: <strong>Full sensor JPEG over USB</strong>
+                    </span>
+                    <span>
+                      {nikonPreview.ready
+                        ? 'USB Live View connected.'
+                        : 'Starting Nikon Live View stream…'}
+                    </span>
+                  </div>
                 </div>
-              </Field>
-            </div>
-          )}
-
-          {selectedAdapter === 'sony' && (
-            <Alert className="camera-info-card">
-              <div className="camera-info-card__badge">
-                <WarningCircle size={20} weight="bold" />
-                <span>Sony PC Remote adapter unavailable</span>
               </div>
-              <p>Use the Sony ILCE-7M4 as a standard webcam instead:</p>
-              <ul className="camera-info-card__list">
-                <li>
-                  Select <strong>Laptop / USB Webcam</strong> above.
-                </li>
-                <li>
-                  Set the camera to <strong>1080p USB Streaming</strong>, not PC Remote.
-                </li>
-                <li>Use a USB 3 / SuperSpeed connection and select the Sony UVC device.</li>
-              </ul>
-              {cameraStatus && (
-                <div className="camera-status-pill">
-                  Status: <strong>{cameraStatus.state}</strong> ({cameraStatus.operatorMessage})
+            )}
+
+            {webcamSelected && (
+              <div className="camera-webcam-section camera-webcam-controls">
+                <div className="camera-preview-container">
+                  <div className="camera-preview-box">
+                    <video
+                      ref={cameraStream.videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="camera-preview-video"
+                      style={{ scale: zoomPercent / 100 }}
+                    />
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--tl"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--tr"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--bl"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    <div
+                      className="camera-preview-box__crosshair camera-preview-box__crosshair--br"
+                      aria-hidden="true"
+                    >
+                      +
+                    </div>
+                    {cameraStream.acquisitionState === 'initializing' && (
+                      <div className="camera-preview-overlay">
+                        <span>Preparing USB Streaming preview…</span>
+                      </div>
+                    )}
+                    {cameraFailure && (
+                      <div
+                        className="camera-preview-overlay camera-preview-overlay--warning"
+                        role="alert"
+                      >
+                        <WarningCircle size={24} weight="bold" />
+                        <span>{cameraFailure.problem}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    className={`camera-preview-caption camera-preview-caption--${cameraStream.acquisitionState}`}
+                    role={cameraFailure ? 'alert' : 'status'}
+                    aria-live="polite"
+                  >
+                    <span>
+                      Actual:{' '}
+                      <strong>
+                        {cameraStream.resolution
+                          ? `${cameraStream.resolution.width} × ${cameraStream.resolution.height}`
+                          : 'Waiting for camera'}
+                      </strong>
+                    </span>
+                    <span>
+                      Requested:{' '}
+                      <strong>
+                        {CAMERA_RESOLUTION_DIMENSIONS[selectedResolution].width} ×{' '}
+                        {CAMERA_RESOLUTION_DIMENSIONS[selectedResolution].height}
+                      </strong>
+                    </span>
+                    <span>
+                      {cameraFailure
+                        ? cameraFailure.remedy
+                        : cameraStream.acquisitionState === 'ready'
+                          ? 'Live preview connected.'
+                          : 'Negotiating the selected camera mode.'}
+                    </span>
+                  </div>
                 </div>
-              )}
-            </Alert>
-          )}
+                <div className="camera-preferences">
+                  <div className="camera-select-grid">
+                    <Field className="camera-device-select-row">
+                      <FieldLabel>Camera device</FieldLabel>
+                      <div className="select-with-refresh">
+                        <Select
+                          items={deviceItems}
+                          value={selectedDeviceId ?? ''}
+                          onValueChange={(value) => setSelectedDeviceId(value ?? null)}
+                        >
+                          <SelectTrigger aria-label="Camera device">
+                            <SelectValue placeholder="Default system webcam" />
+                          </SelectTrigger>
+                          <SelectPopup positionerProps={{ alignItemWithTrigger: false }}>
+                            {deviceItems.map((item) => (
+                              <SelectItem
+                                key={item.value ? item.value : 'default'}
+                                value={item.value}
+                              >
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectPopup>
+                        </Select>
+                        <Button
+                          title="Refresh camera devices"
+                          aria-label="Refresh camera devices"
+                          onClick={() => void loadCameras()}
+                          disabled={loading}
+                          size="icon"
+                          type="button"
+                          variant="ghost"
+                        >
+                          <ArrowsClockwise
+                            className={loading ? 'spin' : ''}
+                            size={18}
+                            weight="bold"
+                          />
+                        </Button>
+                      </div>
+                    </Field>
 
-          {selectedAdapter === 'mock' && (
-            <Alert className="camera-info-card">
-              <div className="camera-info-card__badge">
-                <ArrowsClockwise size={20} weight="bold" />
-                <span>Mock camera emulator</span>
+                    <Field className="camera-device-select-row">
+                      <FieldLabel>Capture resolution</FieldLabel>
+                      <Select
+                        items={RESOLUTION_ITEMS}
+                        value={selectedResolution}
+                        onValueChange={(value) => value !== null && setSelectedResolution(value)}
+                      >
+                        <SelectTrigger aria-label="Capture resolution">
+                          <SelectValue placeholder="Select resolution" />
+                        </SelectTrigger>
+                        <SelectPopup positionerProps={{ alignItemWithTrigger: false }}>
+                          {RESOLUTION_ITEMS.map((item) => (
+                            <SelectItem key={item.value} value={item.value}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                    </Field>
+                  </div>
+
+                  <Field className="camera-device-select-row">
+                    <div className="toggle-row">
+                      <FieldLabel htmlFor={zoomInputId}>Camera zoom</FieldLabel>
+                      <span aria-hidden="true">{zoomPercent}%</span>
+                    </div>
+                    <input
+                      id={zoomInputId}
+                      className="camera-zoom-slider"
+                      type="range"
+                      min={CAMERA_ZOOM_DEFAULT}
+                      max={CAMERA_ZOOM_MAX}
+                      value={zoomPercent}
+                      aria-valuetext={`${zoomPercent}%`}
+                      aria-describedby={`${zoomInputId}-description`}
+                      onChange={(event) => setZoomPercent(event.currentTarget.valueAsNumber)}
+                    />
+                    <FieldDescription id={`${zoomInputId}-description`}>
+                      Crop in from the center to reduce black borders in new photos.
+                    </FieldDescription>
+                  </Field>
+
+                  <Field className="camera-device-select-row">
+                    <div className="toggle-row">
+                      <div>
+                        <FieldLabel>Keep webcam always active</FieldLabel>
+                        <FieldDescription>
+                          Keeps the webcam warm invisibly throughout the guest flow for faster
+                          captures.
+                        </FieldDescription>
+                      </div>
+                      <Switch checked={alwaysActive} onCheckedChange={setAlwaysActive} />
+                    </div>
+                  </Field>
+                </div>
               </div>
-              <p>
-                Uses sample photos for each shot in the selected frame. Switch back to a live camera
-                before your event.
-              </p>
-            </Alert>
-          )}
+            )}
 
-          {error && (
-            <div className="form-error" role="alert">
-              {error}
-            </div>
-          )}
+            {selectedAdapter === 'sony' && (
+              <Alert className="camera-info-card">
+                <div className="camera-info-card__badge">
+                  <WarningCircle size={20} weight="bold" />
+                  <span>Sony PC Remote adapter unavailable</span>
+                </div>
+                <p>Use the Sony ILCE-7M4 as a standard webcam instead:</p>
+                <ul className="camera-info-card__list">
+                  <li>
+                    Select <strong>Laptop / USB Webcam</strong> above.
+                  </li>
+                  <li>
+                    Set the camera to <strong>1080p USB Streaming</strong>, not PC Remote.
+                  </li>
+                  <li>Use a USB 3 / SuperSpeed connection and select the Sony UVC device.</li>
+                </ul>
+                {cameraStatus && (
+                  <div className="camera-status-pill">
+                    Status: <strong>{cameraStatus.state}</strong> ({cameraStatus.operatorMessage})
+                  </div>
+                )}
+              </Alert>
+            )}
 
-          {successMessage && (
-            <div className="form-success" role="status">
-              <CheckCircle size={18} weight="bold" />
-              <span>{successMessage}</span>
-            </div>
-          )}
+            {selectedAdapter === 'mock' && (
+              <Alert className="camera-info-card">
+                <div className="camera-info-card__badge">
+                  <ArrowsClockwise size={20} weight="bold" />
+                  <span>Mock camera emulator</span>
+                </div>
+                <p>
+                  Uses sample photos for each shot in the active frame. Switch back to a live camera
+                  before your event.
+                </p>
+              </Alert>
+            )}
+
+            {error && (
+              <div className="form-error" role="alert">
+                {error}
+              </div>
+            )}
+
+            {successMessage && (
+              <div className="form-success" role="status">
+                <CheckCircle size={18} weight="bold" />
+                <span>{successMessage}</span>
+              </div>
+            )}
+          </div>
         </DialogPanel>
 
         <DialogFooter className="camera-setup-dialog__actions">

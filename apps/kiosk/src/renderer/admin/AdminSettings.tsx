@@ -3,10 +3,11 @@ import {
   ArrowsLeftRight,
   ArrowSquareOut,
   Camera,
+  CloudArrowUp,
+  SquaresFour,
   CheckCircle,
   Cloud,
   Copy,
-  Database,
   Desktop,
   FileLock,
   Images,
@@ -19,7 +20,7 @@ import {
   Trash,
   WifiHigh,
 } from '@grace-booth/ui';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   AdminHealth,
@@ -48,20 +49,11 @@ import {
   SelectTrigger,
   SelectValue,
   Switch,
-  Toolbar,
-  ToolbarGroup,
 } from '@grace-booth/ui';
 
-import { isPrinterReady } from '../hooks/usePrinterHealth';
+import { SettingsOverview } from './SettingsOverview';
 import { CaptureSettingsCard } from './CaptureSettingsCard';
 import { PrinterSettingsCard } from './PrinterSettingsCard';
-
-const HEALTH_ICONS = {
-  camera: Camera,
-  cloud: Cloud,
-  database: Database,
-  encryption: FileLock,
-} as const;
 
 function formatTimestamp(value: number | null): string {
   if (!value) {
@@ -92,20 +84,17 @@ const JOB_BADGE_VARIANT: Record<
 };
 
 const SETTINGS_SECTIONS = [
-  ['overview', 'Overview'],
-  ['capture', 'Capture'],
-  ['network', 'Network'],
-  ['displays', 'Displays'],
-  ['printer', 'Printer'],
-  ['google', 'Google Photos'],
-  ['security', 'Security & Cloud'],
-  ['queue', 'Upload queue'],
+  ['overview', 'Overview', SquaresFour, ''],
+  ['capture', 'Capture', Camera, 'Booth'],
+  ['displays', 'Displays', Desktop, ''],
+  ['printer', 'Printer', Printer, ''],
+  ['network', 'Network', WifiHigh, 'Delivery'],
+  ['google', 'Google Photos', Images, ''],
+  ['queue', 'Upload queue', CloudArrowUp, ''],
+  ['security', 'Security & Cloud', LockKey, 'System'],
 ] as const;
 
-function sentenceCase(value: string): string {
-  const normalized = value.replaceAll('_', ' ');
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
-}
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];
 
 type AdminSettingsProps = {
   busy?: boolean;
@@ -138,7 +127,45 @@ type AdminSettingsProps = {
   status?: string | null;
 };
 
+export function SettingsNavigation({
+  section,
+  navigate,
+  failures,
+}: {
+  section: SettingsSection | null;
+  navigate: (id: SettingsSection) => void;
+  failures: number;
+}) {
+  return (
+    <nav className="settings-nav" aria-label="Settings sections">
+      {SETTINGS_SECTIONS.map(([id, label, Icon, group]) => (
+        <div key={id}>
+          {group && <span className="settings-nav__group">{group}</span>}
+          <a
+            href={`#settings-${id}`}
+            aria-current={section === id ? 'page' : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate(id);
+            }}
+          >
+            <Icon aria-hidden="true" />
+            {label}
+            {id === 'queue' && failures > 0 && (
+              <span aria-hidden="true" className="settings-count">
+                {failures}
+              </span>
+            )}
+          </a>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
 export function AdminSettings({
+  section,
+  navigate,
   busy = false,
   error,
   health,
@@ -155,7 +182,10 @@ export function AdminSettings({
   onSaveSettings,
   settings,
   status,
-}: AdminSettingsProps) {
+}: AdminSettingsProps & {
+  section: SettingsSection;
+  navigate: (id: SettingsSection) => void;
+}) {
   const [googleFormsUrl, setGoogleFormsUrl] = useState(settings.googleFormsUrl ?? '');
   const [recruitmentButtonText, setRecruitmentButtonText] = useState(
     settings.recruitmentButtonText,
@@ -507,9 +537,12 @@ export function AdminSettings({
   useEffect(() => {
     const bridge = window.graceBooth;
     if (bridge?.admin.getDisplays) {
-      void bridge.admin.getDisplays().then((res) => {
-        if (res.ok) setDisplays(res.data);
-      });
+      void bridge.admin
+        .getDisplays()
+        .then((res) => {
+          if (res.ok) setDisplays(res.data);
+        })
+        .catch(() => setDisplays([]));
     }
   }, []);
 
@@ -553,7 +586,13 @@ export function AdminSettings({
   const [email, setEmail] = useState('');
   const [cloudPassword, setCloudPassword] = useState('');
   const [certificatePassphrase, setCertificatePassphrase] = useState('');
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [validation, setValidation] = useState<{
+    section: SettingsSection;
+    message: string;
+  } | null>(null);
+  const localError = validation?.section === section ? validation.message : null;
+  const setLocalError = (message: string | null) =>
+    setValidation(message ? { section, message } : null);
 
   const failedJobs = useMemo(() => jobs.filter((job) => job.state === 'failed'), [jobs]);
 
@@ -664,57 +703,43 @@ export function AdminSettings({
   };
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const jumpToSection = (id: string) => {
-    const container = scrollRef.current;
-    const section = document.getElementById(`settings-${id}`);
-    if (!container || !section) return;
-    const top =
-      section.getBoundingClientRect().top -
-      container.getBoundingClientRect().top +
-      container.scrollTop;
-    const offset = container.querySelector('.account-jump')?.clientHeight ?? 64;
-    container.scrollTo({
-      top: top - offset,
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? 'instant'
-        : 'smooth',
-    });
-    section.querySelector<HTMLElement>('.account-section__label')?.focus({ preventScroll: true });
-  };
-
-  const healthStates = (Object.keys(HEALTH_ICONS) as (keyof typeof HEALTH_ICONS)[]).map(
-    (key) => health?.[key].state ?? 'unavailable',
-  );
-  const printerNeedsAttention =
-    printerHealth &&
-    (printerHealth.attentionCount > 0 ||
-      (printerHealth.status !== 'unconfigured' && !isPrinterReady(printerHealth)));
-  const attentionCount =
-    Number(Boolean(printerNeedsAttention)) +
-    healthStates.filter((state) => state !== 'healthy').length;
-  const allHealthy = attentionCount === 0;
-
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [section]);
+  const title = SETTINGS_SECTIONS.find(([id]) => id === section)?.[1];
   return (
     <div className="admin-settings" data-testid="admin-settings">
-      <header className="admin-page-header admin-page-header--settings">
-        <div>
-          <h1 data-screen-heading tabIndex={-1}>
-            Settings and health
-          </h1>
-          <p>Hardware diagnostics, network interfaces, cloud persistence, and access tokens.</p>
+      <header className="settings-header">
+        <h1 data-screen-heading tabIndex={-1} ref={headingRef}>
+          {title}
+        </h1>
+        <select
+          className="settings-picker"
+          aria-label="Settings section"
+          value={section}
+          onChange={(event) => navigate(event.currentTarget.value as SettingsSection)}
+        >
+          {SETTINGS_SECTIONS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <div className="settings-refresh">
+          {health && <span>Checked {formatTimestamp(health.camera.checkedAt)}</span>}
+          <button
+            aria-label="Refresh status"
+            title="Refresh status"
+            disabled={busy}
+            onClick={onRefresh}
+            type="button"
+          >
+            <ArrowClockwise aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
         </div>
-        <Toolbar aria-label="Settings actions">
-          <ToolbarGroup>
-            <Button
-              icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
-              disabled={busy}
-              onClick={onRefresh}
-              variant="secondary"
-            >
-              Refresh status
-            </Button>
-          </ToolbarGroup>
-        </Toolbar>
       </header>
       <div className="settings-scroll" ref={scrollRef}>
         {status ? (
@@ -728,149 +753,30 @@ export function AdminSettings({
           </Alert>
         ) : null}
 
-        <nav className="account-jump" aria-label="Settings sections">
-          {SETTINGS_SECTIONS.map(([id, label]) => (
-            <a
-              href={`#settings-${id}`}
-              key={id}
-              onClick={(event) => {
-                event.preventDefault();
-                jumpToSection(id);
-              }}
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
-
         <div className="account-page">
           <section
-            className="account-section account-section--overview"
+            className="account-section"
             id="settings-overview"
-            aria-labelledby="settings-overview-label"
+            hidden={section !== 'overview'}
+            aria-label="Overview"
           >
-            <h2 className="account-section__label" id="settings-overview-label" tabIndex={-1}>
-              Overview
-            </h2>
-            <div className="account-section__body">
-              <div className="ops-overview">
-                <section className="ops-overview__summary" aria-labelledby="ops-greeting">
-                  <span
-                    className={`ops-overview__badge${allHealthy ? ' is-healthy' : ''}`}
-                    aria-hidden="true"
-                  >
-                    <Camera />
-                  </span>
-                  <h3 id="ops-greeting">Booth overview</h3>
-                  <p className={`ops-overview__verdict${allHealthy ? ' is-healthy' : ''}`}>
-                    {allHealthy
-                      ? 'All checks passed'
-                      : `${attentionCount} ${attentionCount === 1 ? 'system needs' : 'systems need'} attention`}
-                  </p>
-                  <dl className="ops-facts">
-                    <div>
-                      <dt>Camera</dt>
-                      <dd>
-                        {settings.cameraAdapter === 'nikon'
-                          ? 'Nikon DSLR (USB)'
-                          : settings.cameraAdapter === 'sony'
-                            ? 'Sony A7 Mirrorless'
-                            : settings.cameraAdapter === 'mock'
-                              ? 'Mock Camera'
-                              : 'Laptop / Internal Webcam'}{' '}
-                        · {settings.cameraResolution}
-                        {onOpenCameras ? (
-                          <button className="ops-link" onClick={onOpenCameras} type="button">
-                            Configure camera and test feed
-                          </button>
-                        ) : null}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Capture</dt>
-                      <dd>
-                        {settings.capture.reviewMode === 'per_shot'
-                          ? 'Review every photo'
-                          : 'Continuous shooting'}{' '}
-                        · {settings.capture.countdownSeconds}s countdown
-                        <small>
-                          {settings.activeFrame
-                            ? `${settings.activeFrame.name} (${settings.activeFrame.slots.length} ${
-                                settings.activeFrame.slots.length === 1 ? 'slot' : 'slots'
-                              })`
-                            : 'None configured · Add a frame in Frame Editor'}
-                        </small>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Retention</dt>
-                      <dd>
-                        Photos {settings.localRetentionDays} days · Links{' '}
-                        {settings.cloudRetentionDays} days
-                        <small>Fixed for every event</small>
-                      </dd>
-                    </div>
-                  </dl>
-                </section>
-
-                <section className="ops-status" aria-labelledby="health-title">
-                  <h3 id="health-title">System status</h3>
-                  <ul className="ops-status__list">
-                    {printerHealth && (
-                      <li className="ops-status__row">
-                        <span className="ops-status__icon" aria-hidden="true">
-                          <Printer />
-                        </span>
-                        <span className="ops-status__text">
-                          <strong>4R printer</strong>
-                          <span>
-                            {printerHealth.attentionCount > 0
-                              ? `Print jobs needing review: ${printerHealth.attentionCount}`
-                              : printerHealth.message}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          className="ops-link"
-                          onClick={() => jumpToSection('printer')}
-                          aria-label="Go to printer settings"
-                        >
-                          {printerHealth.attentionCount > 0
-                            ? 'Review'
-                            : printerHealth.status === 'unconfigured'
-                              ? 'Set up'
-                              : sentenceCase(printerHealth.status)}
-                        </button>
-                      </li>
-                    )}
-                    {(Object.keys(HEALTH_ICONS) as (keyof typeof HEALTH_ICONS)[]).map((key) => {
-                      const Icon = HEALTH_ICONS[key];
-                      const service = health?.[key];
-                      const state = service?.state ?? 'unavailable';
-                      return (
-                        <li className="ops-status__row" key={key}>
-                          <span className="ops-status__icon" aria-hidden="true">
-                            <Icon />
-                          </span>
-                          <span className="ops-status__text">
-                            <strong>{sentenceCase(key)}</strong>
-                            <span>{service?.message ?? 'Subsystem telemetry offline.'}</span>
-                          </span>
-                          <span className={`health-state health-state--${state}`}>
-                            {sentenceCase(state)}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              </div>
-            </div>
+            <SettingsOverview
+              settings={settings}
+              health={health}
+              printer={printerHealth ?? null}
+              failures={failedJobs.length}
+              busy={busy}
+              error={Boolean(error)}
+              openCamera={onOpenCameras}
+              openFrame={onOpenFrameEditor}
+              navigate={navigate}
+            />
           </section>
 
           <section
             className="account-section"
             id="settings-capture"
+            hidden={section !== 'capture'}
             aria-labelledby="settings-capture-label"
           >
             <h2 className="account-section__label" id="settings-capture-label" tabIndex={-1}>
@@ -891,6 +797,7 @@ export function AdminSettings({
           <section
             className="account-section"
             id="settings-network"
+            hidden={section !== 'network'}
             aria-labelledby="settings-network-label"
           >
             <h2 className="account-section__label" id="settings-network-label" tabIndex={-1}>
@@ -968,7 +875,7 @@ export function AdminSettings({
                   </Field>
                 </Fieldset>
                 <Fieldset className="lan-fieldset">
-                  <FieldsetLegend>Ministry recruitment</FieldsetLegend>
+                  <FieldsetLegend>Recruitment action</FieldsetLegend>
                   <Field
                     invalid={Boolean(localError?.includes('button text'))}
                     name="recruitment-button-text"
@@ -1019,6 +926,7 @@ export function AdminSettings({
           <section
             className="account-section"
             id="settings-displays"
+            hidden={section !== 'displays'}
             aria-labelledby="settings-displays-label"
           >
             <h2 className="account-section__label" id="settings-displays-label" tabIndex={-1}>
@@ -1029,10 +937,12 @@ export function AdminSettings({
                 <div className="settings-card__title">
                   <Desktop aria-hidden="true" weight="bold" />
                   <div>
-                    <h3>Dual-Monitor Setup</h3>
+                    <h3>Screen 2 and QR delivery</h3>
                     <p>
-                      Configure Screen 1 (Capture) and Screen 2 (QR Delivery) monitors (
-                      {displays.length} detected).
+                      Screen 1 takes photos. Screen 2 shows the QR code.{' '}
+                      {displays.length
+                        ? `${displays.length} detected.`
+                        : 'Display count unavailable.'}
                     </p>
                   </div>
                 </div>
@@ -1040,9 +950,9 @@ export function AdminSettings({
                   <FieldLabel>Dual display mode</FieldLabel>
                   <Select
                     items={[
-                      { label: 'Auto (Enabled when 2 monitors connected)', value: 'auto' },
-                      { label: 'Force Enabled', value: 'enabled' },
-                      { label: 'Disabled (Single Monitor Only)', value: 'disabled' },
+                      { label: 'Automatic with two displays', value: 'auto' },
+                      { label: 'Always on', value: 'enabled' },
+                      { label: 'Single display', value: 'disabled' },
                     ]}
                     value={dualMode}
                     onValueChange={(value) => value !== null && setDualMode(value)}
@@ -1054,10 +964,10 @@ export function AdminSettings({
                       {(['auto', 'enabled', 'disabled'] as const).map((value) => (
                         <SelectItem key={value} value={value}>
                           {value === 'auto'
-                            ? 'Auto (Enabled when 2 monitors connected)'
+                            ? 'Automatic with two displays'
                             : value === 'enabled'
-                              ? 'Force Enabled'
-                              : 'Disabled (Single Monitor Only)'}
+                              ? 'Always on'
+                              : 'Single display'}
                         </SelectItem>
                       ))}
                     </SelectPopup>
@@ -1090,14 +1000,14 @@ export function AdminSettings({
                     type="button"
                     variant="secondary"
                   >
-                    Swap Displays
+                    Swap displays
                   </Button>
                   <Button
                     icon={<CheckCircle aria-hidden="true" weight="bold" />}
                     loading={busy}
                     type="submit"
                   >
-                    Save Display
+                    Save displays
                   </Button>
                 </div>
               </Form>
@@ -1107,6 +1017,7 @@ export function AdminSettings({
           <section
             className="account-section"
             id="settings-printer"
+            hidden={section !== 'printer'}
             aria-labelledby="settings-printer-label"
           >
             <h2 className="account-section__label" id="settings-printer-label" tabIndex={-1}>
@@ -1120,6 +1031,7 @@ export function AdminSettings({
           <section
             className="account-section"
             id="settings-google"
+            hidden={section !== 'google'}
             aria-labelledby="settings-google-label"
           >
             <h2 className="account-section__label" id="settings-google-label" tabIndex={-1}>
@@ -1130,7 +1042,7 @@ export function AdminSettings({
                 <div className="settings-card__title">
                   <Images aria-hidden="true" weight="bold" />
                   <div>
-                    <h3>Google Photos Shared Album Sync</h3>
+                    <h3>Shared album sync</h3>
                     <p>Live stream completed photos into an active Google Photos shared album.</p>
                   </div>
                 </div>
@@ -1179,7 +1091,7 @@ export function AdminSettings({
                         Authorize Google Account
                       </Button>
                     )}
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                       {googlePhotosEmail ? (
                         <>
                           <Button
@@ -1411,6 +1323,7 @@ export function AdminSettings({
           <section
             className="account-section"
             id="settings-queue"
+            hidden={section !== 'queue'}
             aria-labelledby="settings-queue-label"
           >
             <h2 className="account-section__label" id="settings-queue-label" tabIndex={-1}>
@@ -1482,6 +1395,7 @@ export function AdminSettings({
           <section
             className="account-section"
             id="settings-security"
+            hidden={section !== 'security'}
             aria-labelledby="settings-security-label"
           >
             <h2 className="account-section__label" id="settings-security-label" tabIndex={-1}>

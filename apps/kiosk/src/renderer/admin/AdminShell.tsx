@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 
 import {
+  Gear,
+  Images,
+  FrameCorners,
+  ArrowLeft,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -21,9 +25,16 @@ type AdminShellProps = {
   onExit: () => void;
   onViewChange: (view: AdminView) => void;
   view: AdminView;
+  settingsNavigation?: ReactNode;
 };
 
-export function AdminShell({ children, onExit, onViewChange, view }: AdminShellProps) {
+export function AdminShell({
+  children,
+  onExit,
+  onViewChange,
+  view,
+  settingsNavigation,
+}: AdminShellProps) {
   return (
     <SidebarProvider className="admin-shell" data-testid="admin-shell">
       <Sidebar aria-label="Operator navigation" className="admin-nav">
@@ -42,6 +53,7 @@ export function AdminShell({ children, onExit, onViewChange, view }: AdminShellP
                     isActive={view === 'frame'}
                     onClick={() => onViewChange('frame')}
                   >
+                    <FrameCorners aria-hidden="true" />
                     <span>Frame editor</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -50,6 +62,7 @@ export function AdminShell({ children, onExit, onViewChange, view }: AdminShellP
                     isActive={view === 'gallery'}
                     onClick={() => onViewChange('gallery')}
                   >
+                    <Images aria-hidden="true" />
                     <span>Recent photos</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -58,15 +71,18 @@ export function AdminShell({ children, onExit, onViewChange, view }: AdminShellP
                     isActive={view === 'settings'}
                     onClick={() => onViewChange('settings')}
                   >
+                    <Gear aria-hidden="true" />
                     <span>Settings &amp; health</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          <div className="settings-nav-slot">{settingsNavigation}</div>
         </SidebarContent>
         <SidebarFooter className="admin-nav__exit">
           <button className="admin-nav__back" onClick={onExit} type="button">
+            <ArrowLeft aria-hidden="true" />
             Back to booth
           </button>
           <span className="admin-nav__lock-note">Access locks when you leave.</span>

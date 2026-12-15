@@ -172,20 +172,12 @@ export function RecentGallery({
                 <table className="gallery-tile__metadata">
                   <tbody>
                     <tr>
-                      <th scope="row">Captured</th>
-                      <td>{formatTimestamp(item.metadata.capturedAt)}</td>
-                    </tr>
-                    <tr>
                       <th scope="row">Photos</th>
                       <td>{item.metadata.photoCount}</td>
                     </tr>
                     <tr>
                       <th scope="row">Frame</th>
                       <td>{item.metadata.frameName ?? '—'}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Upload</th>
-                      <td>{STATUS_LABEL[item.metadata.uploadStatus]}</td>
                     </tr>
                     <tr>
                       <th scope="row">Cloud expiry</th>
@@ -233,7 +225,9 @@ export function RecentGallery({
       <Dialog onOpenChange={(open) => !open && setDetailSessionId(null)} open={Boolean(detailItem)}>
         {detailItem ? (
           <DialogPopup
-            className="recent-detail-modal"
+            className={
+              operator ? 'recent-detail-modal recent-detail-modal--operator' : 'recent-detail-modal'
+            }
             maxWidthClass="max-w-4xl"
             showCloseButton={false}
             tone={tone}
@@ -301,7 +295,7 @@ export function RecentGallery({
 
                 {operator ? (
                   <div className="recent-detail-modal__meta-card">
-                    <h3>Metadata</h3>
+                    <h3>Photo details</h3>
                     <table className="recent-detail-modal__table">
                       <tbody>
                         <tr>

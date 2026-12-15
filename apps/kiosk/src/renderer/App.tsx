@@ -24,7 +24,7 @@ import {
 } from '@grace-booth/shared';
 import { AnchoredToastProvider, Button, ToastProvider, type DialogTone } from '@grace-booth/ui';
 
-import { AdminSettings } from './admin/AdminSettings';
+import { AdminSettings, SettingsNavigation, type SettingsSection } from './admin/AdminSettings';
 import { AdminShell } from './admin/AdminShell';
 import { FrameEditor } from './admin/FrameEditor';
 import { computeDisplayedCountdownSeconds } from './capture-helpers';
@@ -178,6 +178,7 @@ export function App() {
   const [guestBusy, setGuestBusy] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('overview');
   const [adminView, setAdminView] = useState<AdminView>('frame');
   const [adminSettings, setAdminSettings] = useState<AdminSettingsData | null>(null);
   const [health, setHealth] = useState<AdminHealth | null>(null);
@@ -1422,13 +1423,26 @@ export function App() {
   ]);
 
   if (adminOpen && adminSettings) {
+    const openSection = (id: SettingsSection) => {
+      setSettingsSection(id);
+      setAdminView('settings');
+    };
     return (
       <ToastProvider>
         <AnchoredToastProvider>
           <>
             <AdminShell
               onExit={() => void exitAdmin()}
-              onViewChange={setAdminView}
+              onViewChange={(view) =>
+                view === 'settings' ? openSection('overview') : setAdminView(view)
+              }
+              settingsNavigation={
+                <SettingsNavigation
+                  section={adminView === 'settings' ? settingsSection : null}
+                  navigate={openSection}
+                  failures={jobs.filter((job) => job.state === 'failed').length}
+                />
+              }
               view={adminView}
             >
               {adminView === 'frame' ? (
@@ -1455,7 +1469,10 @@ export function App() {
                       <h1 data-screen-heading tabIndex={-1}>
                         Recent photos
                       </h1>
-                      <p>Today's finished collages with delivery status and metadata.</p>
+                      <p>
+                        Today · {recent.items.length}{' '}
+                        {recent.items.length === 1 ? 'photo' : 'photos'}
+                      </p>
                     </div>
                     <div className="admin-page-header__actions">
                       <Button
@@ -1474,7 +1491,7 @@ export function App() {
                     error={recent.error}
                     items={recent.items}
                     jobs={jobs}
-                    onClose={() => setAdminView('settings')}
+                    onClose={() => openSection('overview')}
                     onRepairCloudPhoto={(sessionId) => void repairCloudPhoto(sessionId)}
                     onRetryJob={(jobId) => void retryJob(jobId)}
                     operator={true}
@@ -1486,6 +1503,8 @@ export function App() {
                 <AdminSettings
                   printerHealth={printerHealth}
                   key={`${adminSettings.activeFrame?.id ?? 'no-frame'}:${adminSettings.revision}`}
+                  section={settingsSection}
+                  navigate={openSection}
                   busy={adminBusy}
                   error={adminError}
                   health={health}

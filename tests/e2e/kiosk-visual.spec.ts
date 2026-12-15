@@ -74,6 +74,7 @@ const SECONDARY_STATES = [
   'admin-frame-error',
   'admin-gallery',
   'admin-gallery-empty',
+  'admin-settings-ready',
   'admin-settings-degraded',
   'admin-settings-error',
   'operator-login',
@@ -279,7 +280,7 @@ test('forced colors preserve visible focus and status', async ({ page }) => {
   });
 });
 
-test('operator settings keep section spacing, desktop upload columns, and jump links', async ({
+test('operator settings show a single pane and preserve desktop upload columns', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1_366, height: 768 });
@@ -296,6 +297,11 @@ test('operator settings keep section spacing, desktop upload columns, and jump l
   const jump = page.getByRole('navigation', { name: 'Settings sections' });
   await jump.getByRole('link', { name: 'Upload queue' }).click();
   await expect(page.getByRole('region', { name: 'Upload queue' })).toBeInViewport();
+  await expect(overview).toBeHidden();
+  await expect(jump.getByRole('link', { name: 'Upload queue' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   const uploadList = page.locator('.upload-list');
   await expect(uploadList).toBeVisible();
   const uploadLayout = await uploadList.evaluate((element) => {
@@ -744,7 +750,7 @@ test('touch controls stay large enough in guest and operator workflows', async (
     ['admin-frame', '.frame-library__controls button, .slot-tabs [role="tab"]'],
     [
       'admin-settings',
-      '.account-jump a, .admin-nav button, [data-testid="printer-settings"] button',
+      '.settings-nav a, .admin-nav button, [data-testid="printer-settings"] button',
     ],
     ['camera-setup', '.camera-setup-dialog button:not([role="switch"]):not([role="radio"])'],
   ] as const) {
@@ -775,4 +781,140 @@ test('a failed frame preview blocks approval until the preview is restored', asy
   await expect(image).toHaveJSProperty('complete', true);
   expect(await image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   await expect(accept).toBeEnabled();
+});
+
+test('settings panes keep unfinished edits, expose diagnostics and support touch layouts', async ({
+  page,
+}) => {
+  await page.goto('/?visual=admin-settings');
+  await page.locator('summary', { hasText: 'Diagnostics' }).click();
+  await expect(page.getByText('Local database ready.')).toBeVisible();
+  await page.getByRole('button', { name: /Capture.*countdown/ }).click();
+  await page.getByTestId('capture-countdown-seconds').fill('13');
+  for (const [width, height] of [
+    [1920, 1080],
+    [1366, 768],
+    [1280, 720],
+    [768, 1024],
+    [390, 844],
+    [320, 640],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const id of [
+      'overview',
+      'capture',
+      'displays',
+      'printer',
+      'network',
+      'google',
+      'queue',
+      'security',
+    ]) {
+      if (width > 900) {
+        await page.locator(`a[href="#settings-${id}"]`).click();
+      } else {
+        await page.getByRole('combobox', { name: 'Settings section' }).selectOption(id);
+      }
+      await expect(page.locator('.account-section:visible')).toHaveCount(1);
+      await expect(page.locator(`#settings-${id}`)).toBeInViewport();
+      if (id === 'capture')
+        await expect(page.getByTestId('capture-countdown-seconds')).toHaveValue('13');
+      const issues = await page.locator('.admin-shell').evaluate((shell) => {
+        const small = [...shell.querySelectorAll('button, a, summary, input, select')].filter(
+          (el) => {
+            const r = el.getBoundingClientRect();
+            if (!r.width || el.getAttribute('type') === 'hidden') return false;
+            const box =
+              el.getAttribute('role') === 'switch'
+                ? (el.closest('label')?.getBoundingClientRect() ?? r)
+                : r;
+            return Math.min(box.height, box.width) < 43.9;
+          },
+        );
+        return [
+          ...small,
+          ...[
+            ...shell.querySelectorAll(
+              '.settings-scroll, .settings-header, .admin-nav, .account-section',
+            ),
+          ].filter((el) => el.scrollWidth > el.clientWidth + 1),
+        ].map((el) => el.outerHTML.slice(0, 130));
+      });
+      expect(issues, `${width} ${id}`).toEqual([]);
+    }
+  }
+});
+
+test('overview distinguishes a simulated camera and opens the failed delivery for retry', async ({
+  page,
+}) => {
+  await page.goto('/?visual=admin-settings-ready');
+  await expect(page.getByRole('heading', { name: 'All checks passed' })).toBeVisible();
+  await expect(page.getByText('Simulated camera in use.')).toBeVisible();
+  await page.goto('/?visual=admin-settings');
+  await expect(page.getByText('Open the upload queue to retry failed deliveries.')).toBeVisible();
+  await page.getByRole('button', { name: /Upload queue.*failed/ }).click();
+  await expect(page.getByRole('button', { name: 'Retry upload' })).toBeInViewport();
+});
+
+test('shared admin navigation opens each workspace and camera configuration', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?visual=admin-gallery');
+  const sidebar = page.getByLabel('Operator navigation');
+  const sections = sidebar.getByRole('navigation', { name: 'Settings sections' });
+  await expect(sections.getByRole('link')).toHaveCount(8);
+  const width = await sidebar.evaluate((el) => el.clientWidth);
+  await expect(page.getByRole('button', { name: 'Retry upload' })).toBeInViewport();
+  await sidebar.getByRole('button', { name: 'Frame editor' }).click();
+  await expect(page.getByTestId('frame-editor')).toBeVisible();
+  await expect(sidebar).toHaveJSProperty('clientWidth', width);
+  await sections.getByRole('link', { name: 'Displays' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Displays' })).toBeVisible();
+  await sidebar.getByRole('button', { name: 'Recent photos' }).click();
+  await expect(page.getByTestId('gallery-item-1')).toBeVisible();
+  await sections.getByRole('link', { name: 'Overview' }).click();
+  await page.getByRole('button', { name: /Camera.*Healthy/ }).click();
+  const camera = page.getByRole('dialog', { name: 'Camera configuration' });
+  await expect(camera).toBeVisible();
+  await camera.getByText('Mock Hardware', { exact: true }).click();
+  await expect(camera.getByText('Mock camera emulator')).toBeVisible();
+  await camera.getByRole('button', { name: 'Cancel' }).click();
+  await expect(camera).toBeHidden();
+  await expect(sidebar).toHaveJSProperty('clientWidth', width);
+});
+
+test('compact admin and camera controls fit phones and portrait tablets', async ({ page }) => {
+  for (const [width, height] of [
+    [320, 640],
+    [390, 844],
+    [768, 1024],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/?visual=admin-frame');
+    await page.getByLabel('Shots / slots').fill('6');
+    await page.getByRole('tab', { name: 'Slot 6' }).click();
+    await expect(page.getByRole('heading', { name: 'Photo 6' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save configuration' })).toBeEnabled();
+    await assertPaneWidth('.frame-editor, .frame-library, .slot-inspector, .slot-tabs');
+    await page.goto('/?visual=admin-gallery');
+    await page.locator('.gallery-tile__open').first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await assertPaneWidth('.recent-detail-modal__body, .recent-gallery__grid');
+    await page.goto('/?visual=camera-setup');
+    await expect(page.getByRole('button', { name: 'Apply & Save' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('slider', { name: 'Camera zoom' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('slider', { name: 'Camera zoom' })).toBeInViewport();
+    await assertPaneWidth('.camera-setup-dialog, .camera-setup-dialog__content');
+  }
+  async function assertPaneWidth(selector: string) {
+    const panes = page.locator(selector);
+    await expect(panes.first()).toBeVisible();
+    expect(
+      await panes.evaluateAll((elements) =>
+        elements
+          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.getAttribute('class')),
+      ),
+    ).toEqual([]);
+  }
 });

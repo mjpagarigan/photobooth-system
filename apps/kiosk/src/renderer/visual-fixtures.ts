@@ -56,6 +56,7 @@ export type VisualFixtureMode =
   | 'admin-gallery'
   | 'admin-gallery-empty'
   | 'admin-settings'
+  | 'admin-settings-ready'
   | 'admin-settings-degraded'
   | 'admin-settings-error'
   | 'operator-login'
@@ -206,11 +207,26 @@ const HEALTH: AdminHealth = {
     state: 'healthy',
     code: null,
     message: 'Deterministic mock camera ready.',
-    checkedAt: 1,
+    checkedAt: 1_786_883_400_000,
   },
-  cloud: { state: 'healthy', code: null, message: 'Cloud delivery ready.', checkedAt: 1 },
-  database: { state: 'healthy', code: null, message: 'Local database ready.', checkedAt: 1 },
-  encryption: { state: 'healthy', code: null, message: 'DPAPI encryption ready.', checkedAt: 1 },
+  cloud: {
+    state: 'healthy',
+    code: null,
+    message: 'Cloud delivery ready.',
+    checkedAt: 1_786_883_400_000,
+  },
+  database: {
+    state: 'healthy',
+    code: null,
+    message: 'Local database ready.',
+    checkedAt: 1_786_883_400_000,
+  },
+  encryption: {
+    state: 'healthy',
+    code: null,
+    message: 'DPAPI encryption ready.',
+    checkedAt: 1_786_883_400_000,
+  },
 };
 
 const JOBS: UploadJobSummary[] = [
@@ -673,6 +689,7 @@ export async function createVisualSeedPayload(
       adminView = 'gallery';
       break;
     case 'admin-settings':
+    case 'admin-settings-ready':
     case 'admin-settings-degraded':
     case 'admin-settings-error':
       adminView = 'settings';
@@ -721,7 +738,19 @@ export async function createVisualSeedPayload(
         : adminView
           ? HEALTH
           : null,
-    jobs: adminView ? JOBS : [],
+    ...(mode === 'admin-settings-ready'
+      ? {
+          printerHealth: {
+            status: 'ready' as const,
+            queuedCount: 0,
+            attentionCount: 0,
+            printerName: 'Photo printer',
+            message: 'Ready for 4R prints.',
+            checkedAt: HEALTH.camera.checkedAt,
+          },
+        }
+      : {}),
+    jobs: adminView && mode !== 'admin-settings-ready' ? JOBS : [],
     operatorBusy: false,
     operatorError:
       mode === 'admin-frame-error' || mode === 'admin-settings-error'

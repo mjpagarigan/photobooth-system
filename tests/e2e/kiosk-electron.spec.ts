@@ -38,6 +38,7 @@ test('fresh install starts with zero pre-configured frames and enables Start aft
     await page.getByRole('button', { name: 'Settings & health' }).click();
     await expect(page.getByTestId('admin-settings')).toBeVisible();
     await expect(page.getByText(/None configured/)).toBeVisible();
+    await page.getByRole('link', { name: 'Capture' }).click();
     await expect(page.getByTestId('capture-active-frame')).toHaveText('No active frame configured');
 
     await page.getByRole('button', { name: 'Back to booth' }).click();
@@ -383,7 +384,7 @@ test('default 8-second per-shot countdown runs on every shot and Admin capture s
     await expect(page.getByTestId('admin-settings')).toBeVisible();
 
     const captureSection = page.locator('#settings-capture');
-    await captureSection.scrollIntoViewIfNeeded();
+    await page.getByRole('link', { name: 'Capture' }).click();
     await expect(captureSection.getByTestId('capture-active-frame')).toContainText('3 slots');
     await expect(captureSection.getByTestId('capture-review-mode')).toHaveText(
       'Review every photo (Recommended)',

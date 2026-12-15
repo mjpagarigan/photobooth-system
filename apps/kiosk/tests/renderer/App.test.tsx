@@ -1321,6 +1321,7 @@ describe('countdown calculation and per-shot review flow', () => {
 
     await user.click(screen.getByRole('button', { name: /settings/i }));
     await screen.findByTestId('admin-settings');
+    await user.click(screen.getByRole('link', { name: 'Capture' }));
 
     fireEvent.change(screen.getByTestId('capture-countdown-seconds'), { target: { value: '15' } });
     await user.click(screen.getByTestId('capture-review-mode'));
