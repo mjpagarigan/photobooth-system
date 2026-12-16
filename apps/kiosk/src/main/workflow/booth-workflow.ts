@@ -811,6 +811,10 @@ export class BoothWorkflow {
   private handleUploadAuthRequired(sessionId: string): void {
     const session = this.repository.getSession(sessionId);
     if (!session) return;
+    const isBackgroundRetry =
+      (session.state === 'final' || session.state === 'attract') &&
+      this.activeSessionId !== sessionId &&
+      this.qrStationState.sessionId !== sessionId;
     if (session.state === 'uploading' || session.state === 'pending_upload') {
       try {
         this.transition(
@@ -827,11 +831,13 @@ export class BoothWorkflow {
         // Handled if already transitioned
       }
     }
-    const collage = this.repository
-      .listCurrentAssets(sessionId)
-      .find((asset) => asset.kind === 'collage');
-    if (collage) {
-      this.presentQrStationError(session, mediaUrl(collage.id));
+    if (!isBackgroundRetry) {
+      const collage = this.repository
+        .listCurrentAssets(sessionId)
+        .find((asset) => asset.kind === 'collage');
+      if (collage) {
+        this.presentQrStationError(session, mediaUrl(collage.id));
+      }
     }
     this.emitIfActive(sessionId);
   }
@@ -839,6 +845,10 @@ export class BoothWorkflow {
   private handleUploadFailed(sessionId: string): void {
     const session = this.repository.getSession(sessionId);
     if (!session) return;
+    const isBackgroundRetry =
+      (session.state === 'final' || session.state === 'attract') &&
+      this.activeSessionId !== sessionId &&
+      this.qrStationState.sessionId !== sessionId;
     if (session.state === 'uploading' || session.state === 'pending_upload') {
       try {
         this.transition(
@@ -856,10 +866,12 @@ export class BoothWorkflow {
         // Handled if already transitioned
       }
     }
-    const sessionAssets = this.repository.listCurrentAssets(sessionId);
-    const collage = sessionAssets.find((asset) => asset.kind === 'collage');
-    if (collage) {
-      this.presentQrStationError(session, mediaUrl(collage.id));
+    if (!isBackgroundRetry) {
+      const sessionAssets = this.repository.listCurrentAssets(sessionId);
+      const collage = sessionAssets.find((asset) => asset.kind === 'collage');
+      if (collage) {
+        this.presentQrStationError(session, mediaUrl(collage.id));
+      }
     }
     this.emitIfActive(sessionId);
   }
@@ -867,6 +879,10 @@ export class BoothWorkflow {
   private async handleUploadReady(sessionId: string): Promise<void> {
     const session = this.repository.getSession(sessionId);
     if (!session?.publicSecretRef) return;
+    const isBackgroundRetry =
+      (session.state === 'final' || session.state === 'attract') &&
+      this.activeSessionId !== sessionId &&
+      this.qrStationState.sessionId !== sessionId;
     const secret = this.uploadQueue.readDeliverySecret(session.publicSecretRef);
     if (!secret.ready) return;
     const receipt = validateReadyReceipt(secret.photoSessionId, secret.publicToken, secret.ready);
@@ -880,16 +896,18 @@ export class BoothWorkflow {
     if (current.state === 'ready') {
       this.transition(current, 'qr_ready', {}, this.now());
     }
-    const sessionAssets = this.repository.listCurrentAssets(sessionId);
-    const collage = sessionAssets.find((asset) => asset.kind === 'collage');
-    const item = {
-      sessionId,
-      createdAt: session.createdAt,
-      collageUrl: collage ? mediaUrl(collage.id) : null,
-      qrImageUrl: qr.imageDataUrl,
-      deliveryMode,
-    };
-    this.presentQrStationItem(item);
+    if (!isBackgroundRetry) {
+      const sessionAssets = this.repository.listCurrentAssets(sessionId);
+      const collage = sessionAssets.find((asset) => asset.kind === 'collage');
+      const item = {
+        sessionId,
+        createdAt: session.createdAt,
+        collageUrl: collage ? mediaUrl(collage.id) : null,
+        qrImageUrl: qr.imageDataUrl,
+        deliveryMode,
+      };
+      this.presentQrStationItem(item);
+    }
     this.emitIfActive(sessionId);
   }
 

@@ -84,6 +84,8 @@ const SETTINGS: AdminSettings = {
   webcamAlwaysActive: false,
   supabaseUrl: null,
   supabasePublishableKey: null,
+  boothAccountEmail: null,
+  boothAccountPassword: null,
   dualDisplay: {
     mode: 'auto',
     swapDisplays: false,
@@ -1467,13 +1469,17 @@ describe('AdminSettings', () => {
       nextAttemptAt: null,
       lastErrorCode: 'network',
       lastErrorMessage: 'Offline',
+      previewUrl: '/mock/photo-1.jpg',
+      capturedAt: 1_700_000_000_000,
+      frameName: 'Test Frame',
       createdAt: 1,
       updatedAt: 2,
     };
     const { rerender } = render(<AdminSettingsScreen {...props} jobs={[failedJob]} />);
     fireEvent.click(screen.getByRole('link', { name: 'Upload queue' }));
-    expect(screen.getByText('1 failed upload needs attention.')).toBeVisible();
-    expect(screen.getByText('1 recent job')).toBeVisible();
+    expect(screen.getByText('1 failed photo needs cloud upload.')).toBeVisible();
+    expect(screen.getByText('1 pending / failed')).toBeVisible();
+    expect(screen.getByAltText('Test Frame photo preview')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Network' }));
     expect(screen.getByText('TLS certificate required before LAN access')).toHaveClass(
       'certificate-state--warning',
@@ -1487,6 +1493,238 @@ describe('AdminSettings', () => {
       />,
     );
     expect(screen.getByText('TLS certificate configured')).toHaveClass('certificate-state--ok');
+  });
+
+  it('shows cloud credentials and reveal toggles only when healthy, and clears keys with degraded warning otherwise', async () => {
+    const user = userEvent.setup();
+    const healthyHealth: AdminHealth = {
+      ...HEALTH,
+      cloud: {
+        state: 'healthy',
+        code: null,
+        message: 'Cloud authentication is ready.',
+        checkedAt: 1,
+      },
+    };
+    const healthySettings: AdminSettings = {
+      ...SETTINGS,
+      supabaseUrl: 'https://demo.supabase.co',
+      supabasePublishableKey: 'sb_publishable_secret_key',
+      boothAccountEmail: 'booth@example.org',
+      boothAccountPassword: 'booth-secret-password',
+    };
+
+    const { rerender } = render(
+      <AdminSettingsScreen {...props} health={healthyHealth} settings={healthySettings} />,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Security & Cloud' }));
+
+    expect(screen.getByLabelText('Supabase project URL')).toHaveValue('https://demo.supabase.co');
+    const keyInput = screen.getByLabelText('Supabase publishable / anon key');
+    const passwordInput = screen.getByLabelText('Booth account password');
+    expect(keyInput).toHaveAttribute('type', 'password');
+    expect(keyInput).toHaveValue('sb_publishable_secret_key');
+    expect(screen.getByLabelText('Booth account email')).toHaveValue('booth@example.org');
+    expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(passwordInput).toHaveValue('booth-secret-password');
+
+    await user.click(screen.getByRole('button', { name: 'Show publishable key' }));
+    expect(keyInput).toHaveAttribute('type', 'text');
+    await user.click(screen.getByRole('button', { name: 'Show booth password' }));
+    expect(passwordInput).toHaveAttribute('type', 'text');
+
+    rerender(
+      <AdminSettingsScreen
+        {...props}
+        health={{
+          ...HEALTH,
+          cloud: {
+            state: 'degraded',
+            code: 'auth_required',
+            message: 'Token expired.',
+            checkedAt: 2,
+          },
+        }}
+        settings={{
+          ...SETTINGS,
+          supabaseUrl: null,
+          supabasePublishableKey: null,
+          boothAccountEmail: null,
+          boothAccountPassword: null,
+        }}
+      />,
+    );
+
+    expect(screen.getByLabelText('Supabase project URL')).toHaveValue('');
+    expect(screen.getByLabelText('Supabase publishable / anon key')).toHaveValue('');
+    expect(screen.getByLabelText('Booth account email')).toHaveValue('');
+    expect(screen.getByLabelText('Booth account password')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: /publishable key/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /booth password/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/cloud delivery is degraded/i);
+  });
+
+  it('hides succeeded jobs in Upload queue and shows failed photo thumbnails', () => {
+    const succeededJob = {
+      id: 'job-ok',
+      sessionId: 'session-ok',
+      state: 'succeeded' as const,
+      attemptCount: 1,
+      automaticRetryIndex: 0,
+      nextAttemptAt: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      previewUrl: '/mock/ok.jpg',
+      capturedAt: 1_700_000_000_000,
+      frameName: 'Done Frame',
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const failedJob1 = {
+      id: 'job-fail-1',
+      sessionId: 'session-fail-1',
+      state: 'failed' as const,
+      attemptCount: 2,
+      automaticRetryIndex: 2,
+      nextAttemptAt: null,
+      lastErrorCode: 'local_only',
+      lastErrorMessage: 'Saved locally only. Connect cloud delivery and retry.',
+      previewUrl: '/mock/fail.jpg',
+      capturedAt: 1_700_000_000_000,
+      frameName: 'Failed Frame',
+      createdAt: 1,
+      updatedAt: 3,
+    };
+    const failedJob2 = {
+      ...failedJob1,
+      id: 'job-fail-2',
+      sessionId: 'session-fail-2',
+      frameName: 'Failed Frame 2',
+    };
+
+    render(<AdminSettingsScreen {...props} jobs={[succeededJob, failedJob1, failedJob2]} />);
+    fireEvent.click(screen.getByRole('link', { name: 'Upload queue' }));
+
+    expect(screen.getByAltText('Failed Frame photo preview')).toBeInTheDocument();
+    expect(screen.queryByAltText('Done Frame photo preview')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText('Saved locally only. Connect cloud delivery and retry.').length,
+    ).toBe(2);
+    expect(screen.getByRole('button', { name: /retry all failed/i })).toBeEnabled();
+  });
+
+  it('verifies Google Photos auth status with verifyAuth and keeps Re-authorize visible when token expired', async () => {
+    const user = userEvent.setup();
+    const getGooglePhotosStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          config: {
+            connectedEmail: 'booth@example.org',
+            albumId: 'album-1',
+            albumTitle: 'Event Album',
+            albumShareUrl: null,
+            enabled: true,
+          },
+          stats: { syncedCount: 10, pendingCount: 0, failedCount: 2, lastSyncedAt: null },
+          hasRefreshToken: true,
+          hasCredentials: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          config: {
+            connectedEmail: 'booth@example.org',
+            albumId: 'album-1',
+            albumTitle: 'Event Album',
+            albumShareUrl: null,
+            enabled: true,
+          },
+          stats: { syncedCount: 10, pendingCount: 0, failedCount: 2, lastSyncedAt: null },
+          hasRefreshToken: true,
+          hasCredentials: true,
+          authValid: false,
+          authError: 'Token expired or revoked.',
+        },
+      });
+    const listGooglePhotosAlbums = vi.fn().mockResolvedValue({
+      ok: true,
+      data: [{ id: 'album-1', title: 'Event Album', shareUrl: null }],
+    });
+    const previousBridge = window.graceBooth;
+    window.graceBooth = {
+      admin: {
+        getGooglePhotosStatus,
+        listGooglePhotosAlbums,
+      },
+    } as unknown as NonNullable<typeof window.graceBooth>;
+
+    try {
+      render(<AdminSettingsScreen {...props} />);
+      fireEvent.click(screen.getByRole('link', { name: 'Google Photos' }));
+      expect(await screen.findByText('booth@example.org')).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: /check auth status/i }));
+      expect(getGooglePhotosStatus).toHaveBeenLastCalledWith({ verifyAuth: true });
+      expect(
+        await screen.findByText(
+          /google photos authorization needs attention: token expired or revoked/i,
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: /re-authorize/i })).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: /browse my google albums/i }));
+      expect(await screen.findByRole('button', { name: /refresh google albums/i })).toBeVisible();
+    } finally {
+      if (previousBridge === undefined) {
+        delete window.graceBooth;
+      } else {
+        window.graceBooth = previousBridge;
+      }
+    }
+  });
+
+  it('shows 2nd monitor connection status in Displays and disables swap when only one display is connected', async () => {
+    const getDisplays = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: [{ id: 1, label: 'Primary Display', width: 1920, height: 1080, isPrimary: true }],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: [
+          { id: 1, label: 'Primary Display', width: 1920, height: 1080, isPrimary: true },
+          { id: 2, label: 'External Display', width: 1920, height: 1080, isPrimary: false },
+        ],
+      });
+    const previousBridge = window.graceBooth;
+    window.graceBooth = {
+      admin: {
+        getDisplays,
+      },
+    } as unknown as NonNullable<typeof window.graceBooth>;
+
+    try {
+      const { unmount } = render(<AdminSettingsScreen {...props} />);
+      fireEvent.click(screen.getByRole('link', { name: 'Displays' }));
+      expect(await screen.findByText('No second monitor connected')).toBeVisible();
+      expect(screen.getByRole('button', { name: /swap displays/i })).toBeDisabled();
+      unmount();
+
+      render(<AdminSettingsScreen {...props} />);
+      fireEvent.click(screen.getByRole('link', { name: 'Displays' }));
+      expect(await screen.findByText('2nd monitor connected')).toBeVisible();
+      expect(screen.getByRole('button', { name: /swap displays/i })).toBeEnabled();
+    } finally {
+      if (previousBridge === undefined) {
+        delete window.graceBooth;
+      } else {
+        window.graceBooth = previousBridge;
+      }
+    }
   });
 
   it('preserves locally picked Google Photos album and toggle across status polls while updating shared email and stats', async () => {
@@ -1794,6 +2032,28 @@ describe('empty frame library states', () => {
     );
     expect(screen.getByRole('status')).toHaveTextContent('Frame deleted from the library.');
     expect(screen.getByText(/add a frame to begin configuring/i)).toBeVisible();
+  });
+
+  it('selects activeFrameId on mount and scrolls it into view inside FrameEditor', () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+
+    render(
+      <FrameEditor
+        activeFrameId={FRAME_2.id}
+        frames={[FRAME, FRAME_2]}
+        onAddFrame={() => undefined}
+        onDeleteFrame={() => undefined}
+        onMoveFrame={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+
+    expect(screen.getByTestId('frame-item-2')).toHaveAttribute('aria-pressed', 'true');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' });
   });
 
   it('renders empty active frame copy safely in AdminSettings and CaptureSettingsCard', () => {

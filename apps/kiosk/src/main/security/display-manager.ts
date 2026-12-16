@@ -4,11 +4,7 @@ import { BrowserWindow, screen, type Display } from 'electron';
 
 import type { LocalRepository } from '../database/repositories.js';
 import { isDualDisplayModeActive, selectDisplayRoles } from './dual-display-policy.js';
-import {
-  getRendererTarget,
-  isAllowedKioskPermission,
-  isTrustedRendererUrl,
-} from './window.js';
+import { getRendererTarget, isAllowedKioskPermission, isTrustedRendererUrl } from './window.js';
 
 export class DisplayManager {
   private captureWindow: BrowserWindow | null = null;
@@ -16,6 +12,7 @@ export class DisplayManager {
   private rendererOrigin = '';
   private onDisplayAddedHandler: (() => void) | null = null;
   private onDisplayRemovedHandler: (() => void) | null = null;
+  private readonly changeListeners = new Set<(displays: DisplayInfo[]) => void>();
 
   constructor(
     private readonly appPath: string,
@@ -55,6 +52,21 @@ export class DisplayManager {
     return this.qrStationWindow;
   }
 
+  onChange(listener: (displays: DisplayInfo[]) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  private notifyDisplaysChanged(): void {
+    if (this.changeListeners.size === 0) return;
+    const displays = this.getDisplays();
+    for (const listener of this.changeListeners) {
+      listener(displays);
+    }
+  }
+
   isDualActive(): boolean {
     const displays = screen.getAllDisplays();
     const settings = this.repository.getSettings();
@@ -90,11 +102,7 @@ export class DisplayManager {
   }
 
   async setDualDisplaySettings(input: DualDisplaySettings): Promise<DualDisplaySettings> {
-    this.repository.setDualDisplaySettings(
-      input.mode,
-      input.swapDisplays,
-      input.qrDismissSeconds,
-    );
+    this.repository.setDualDisplaySettings(input.mode, input.swapDisplays, input.qrDismissSeconds);
     await this.syncWindows();
     return input;
   }
@@ -127,6 +135,8 @@ export class DisplayManager {
         this.qrStationWindow = null;
       }
     }
+
+    this.notifyDisplaysChanged();
   }
 
   private positionWindow(win: BrowserWindow, display: Display): void {

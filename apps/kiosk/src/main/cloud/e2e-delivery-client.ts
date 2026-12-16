@@ -33,6 +33,13 @@ export class E2eDeliveryClient implements DeliveryClient {
     return true;
   }
 
+  getConfiguredOptions(): { url: string | null; publishableKey: string | null } {
+    return {
+      url: 'https://e2e.supabase.invalid',
+      publishableKey: 'sb_publishable_e2e_deterministic_key',
+    };
+  }
+
   reconfigure(): void {
     void this.delays;
   }
@@ -118,8 +125,12 @@ export class E2eDeliveryClient implements DeliveryClient {
     return this.confirmUpload();
   }
 
-  getGooglePhotosStatus(albumId?: string | null): Promise<GooglePhotosStatus> {
+  getGooglePhotosStatus(
+    albumId?: string | null,
+    options?: { verifyAuth?: boolean },
+  ): Promise<GooglePhotosStatus> {
     void albumId;
+    void options;
     return Promise.resolve({
       config: {
         connectedEmail: 'booth-operator@example.com',
@@ -136,6 +147,8 @@ export class E2eDeliveryClient implements DeliveryClient {
       },
       hasRefreshToken: true,
       hasCredentials: true,
+      authValid: true,
+      authError: null,
     });
   }
 

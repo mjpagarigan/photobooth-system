@@ -23,7 +23,11 @@ const IDLE_PREVIEW: NikonLivePreviewState = {
 /**
  * Streams Nikon USB Live View frames from the main-process camera helper when active.
  */
-export function useNikonLivePreview(enabled: boolean): NikonLivePreviewState {
+export function useNikonLivePreview(
+  enabled: boolean,
+  options?: { passive?: boolean },
+): NikonLivePreviewState {
+  const passive = Boolean(options?.passive);
   const [state, setState] = useState<NikonLivePreviewState>(IDLE_PREVIEW);
 
   useEffect(() => {
@@ -48,15 +52,19 @@ export function useNikonLivePreview(enabled: boolean): NikonLivePreviewState {
       });
     });
 
-    void booth.setCameraPreview?.(true, 'nikon').catch(() => undefined);
+    if (!passive) {
+      void booth.setCameraPreview?.(true, 'nikon').catch(() => undefined);
+    }
 
     return () => {
       active = false;
       unsubscribe?.();
-      void booth.setCameraPreview?.(false, 'nikon').catch(() => undefined);
+      if (!passive) {
+        void booth.setCameraPreview?.(false, 'nikon').catch(() => undefined);
+      }
       setState(IDLE_PREVIEW);
     };
-  }, [enabled]);
+  }, [enabled, passive]);
 
   return enabled ? state : IDLE_PREVIEW;
 }

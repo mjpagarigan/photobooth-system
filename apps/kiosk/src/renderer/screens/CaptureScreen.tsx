@@ -12,6 +12,7 @@ type CaptureScreenSharedProps = {
   liveImageUrl?: string | null;
   liveStreamReady?: boolean;
   cameraZoomPercent?: number;
+  readOnly?: boolean;
 };
 
 export type CaptureScreenProps =
@@ -128,13 +129,15 @@ export function CaptureScreen(props: CaptureScreenProps) {
                 </h1>
                 <p className="shot-review-dock__subtitle">
                   Photo {safeShot} of {safeTotal}.{' '}
-                  {safeShot < safeTotal
-                    ? 'Keep it for the next shot or retake.'
-                    : safeTotal === 1
-                      ? 'Keep it to continue or retake.'
-                      : 'Keep it to review all photos or retake.'}
+                  {props.readOnly
+                    ? 'Reviewing on the main screen.'
+                    : safeShot < safeTotal
+                      ? 'Keep it for the next shot or retake.'
+                      : safeTotal === 1
+                        ? 'Keep it to continue or retake.'
+                        : 'Keep it to review all photos or retake.'}
                 </p>
-                {props.errorMessage ? (
+                {!props.readOnly && props.errorMessage ? (
                   <p className="shot-review-dock__error" role="alert">
                     {props.errorMessage}
                   </p>
@@ -174,25 +177,27 @@ export function CaptureScreen(props: CaptureScreenProps) {
                 })}
               </ol>
 
-              <div className="shot-review-dock__actions">
-                <Button
-                  className="button--review-retake button--shot-review"
-                  data-testid="shot-review-retake"
-                  disabled={Boolean(props.busy) || !props.canRetakeShot}
-                  onClick={props.onRetakeShot}
-                  variant="secondary"
-                >
-                  Retake photo
-                </Button>
-                <Button
-                  className="button--review-accept button--shot-review"
-                  data-testid="shot-review-continue"
-                  disabled={Boolean(props.busy) || !props.canAcceptShot}
-                  onClick={props.onAcceptShot}
-                >
-                  {safeShot < safeTotal ? 'Next photo' : 'Review all photos'}
-                </Button>
-              </div>
+              {props.readOnly ? null : (
+                <div className="shot-review-dock__actions">
+                  <Button
+                    className="button--review-retake button--shot-review"
+                    data-testid="shot-review-retake"
+                    disabled={Boolean(props.busy) || !props.canRetakeShot}
+                    onClick={props.onRetakeShot}
+                    variant="secondary"
+                  >
+                    Retake photo
+                  </Button>
+                  <Button
+                    className="button--review-accept button--shot-review"
+                    data-testid="shot-review-continue"
+                    disabled={Boolean(props.busy) || !props.canAcceptShot}
+                    onClick={props.onAcceptShot}
+                  >
+                    {safeShot < safeTotal ? 'Next photo' : 'Review all photos'}
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         ) : (

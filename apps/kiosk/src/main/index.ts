@@ -7,6 +7,7 @@ import { app, dialog } from 'electron';
 import sharp from 'sharp';
 
 import { AdminSessionService } from './auth/admin-sessions.js';
+import { CloudCredentialsStore } from './auth/cloud-credentials-store.js';
 import { CloudSessionStore } from './auth/cloud-session-store.js';
 import { LanCertificateService } from './auth/lan-certificate-service.js';
 import { PasscodeService } from './auth/passcode-service.js';
@@ -161,11 +162,36 @@ async function startApplication(): Promise<void> {
   const imageProcessor = new WorkerImageProcessor(new URL('./image-worker.js', import.meta.url));
   const frameService = new FrameService(repository, vault, imageProcessor);
   const cloudSessions = new CloudSessionStore(secrets);
-  const cloudOptions = resolveCloudDeliveryOptions(config, initialSettings);
+  const cloudCredentials = new CloudCredentialsStore(secrets);
+  let sealedCloudCredentials = cloudCredentials.load();
+  if (
+    !sealedCloudCredentials?.supabasePublishableKey &&
+    initialSettings.supabaseUrl &&
+    initialSettings.supabasePublishableKey
+  ) {
+    sealedCloudCredentials = {
+      email: sealedCloudCredentials?.email ?? null,
+      password: sealedCloudCredentials?.password ?? null,
+      supabaseUrl: initialSettings.supabaseUrl,
+      supabasePublishableKey: initialSettings.supabasePublishableKey,
+    };
+    try {
+      cloudCredentials.save(sealedCloudCredentials);
+      repository.setCloudSettings(initialSettings.supabaseUrl, null, now());
+    } catch {
+      // Keep reading legacy column if DPAPI write fails
+    }
+  }
+  const cloudOptions = resolveCloudDeliveryOptions(config, {
+    supabaseUrl: sealedCloudCredentials?.supabaseUrl ?? initialSettings.supabaseUrl,
+    supabasePublishableKey:
+      sealedCloudCredentials?.supabasePublishableKey ?? initialSettings.supabasePublishableKey,
+  });
   const delivery: DeliveryClient = config.e2e.enabled
     ? new E2eDeliveryClient(config.e2e.uploadFailures, now, config.e2e.deliveryDelays)
     : new SupabaseDeliveryClient(cloudOptions, cloudSessions, logger);
   const uploadQueue = new UploadQueue(repository, vault, secrets, delivery, now);
+  uploadQueue.reconcileLocalOnlyUploads();
   const qrService = new QrService();
   const recentGallery = new RecentGalleryService({
     repository,
@@ -388,6 +414,7 @@ async function startApplication(): Promise<void> {
     electronSecretProtection,
     now,
     () => printService.getHealth(),
+    () => displayManager.getDisplays(),
   );
   const media = new MediaService(repository, vault, imageProcessor);
   installProtocolHandlers(join(appPath, 'out', 'renderer'), media);
@@ -437,6 +464,8 @@ async function startApplication(): Promise<void> {
     certificates,
     health,
     delivery,
+    cloudSessions,
+    cloudCredentials,
     uploadQueue,
     cameraFrames,
     recentGallery,

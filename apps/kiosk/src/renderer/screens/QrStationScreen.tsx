@@ -1,15 +1,25 @@
 import { Button, WarningCircle, WifiHigh } from '@grace-booth/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { GalleryItem, GraceBoothBridge, QrStationState } from '@grace-booth/shared';
+import {
+  CAMERA_ZOOM_DEFAULT,
+  type BoothSnapshot,
+  type CameraConfig,
+  type GalleryItem,
+  type GraceBoothBridge,
+  type QrStationState,
+} from '@grace-booth/shared';
 
+import { useCameraStream } from '../hooks/useCameraStream';
 import { useDeliveryImage } from '../hooks/useDeliveryImage';
+import { useNikonLivePreview } from '../hooks/useNikonLivePreview';
 import { Photostrip } from '../components/Photostrip';
 import { PrinterIndicator } from '../components/Printing';
 import { SessionPrintStatus } from '../components/SessionPrintStatus';
 import { usePrinterHealth } from '../hooks/usePrinterHealth';
 import { useMidnightRefresh } from '../hooks/useMidnightRefresh';
 import { RecentGallery } from '../components/RecentGallery';
+import { CaptureScreen } from './CaptureScreen';
 import { LOCAL_FIXTURES } from '../local-fixtures';
 import { safeGuestMessage } from '../types';
 
@@ -32,6 +42,9 @@ const DEFAULT_QR_STATE: QrStationState = {
 
 export function QrStationScreen(): React.ReactElement {
   const [stationState, setStationState] = useState<QrStationState>(DEFAULT_QR_STATE);
+  const [snapshot, setSnapshot] = useState<BoothSnapshot | null>(null);
+  const [cameraConfig, setCameraConfig] = useState<CameraConfig | null>(null);
+  const [captureSecondsRemaining, setCaptureSecondsRemaining] = useState<number>(0);
   const printerHealth = usePrinterHealth();
   const qr = useDeliveryImage(stationState.qrImageUrl ?? '', 'QR code for photo download');
   const [secondsRemaining, setSecondsRemaining] = useState<number>(45);
@@ -78,10 +91,96 @@ export function QrStationScreen(): React.ReactElement {
       setActionError(null);
     });
 
+    const boothBridge = (bridge as Partial<GraceBoothBridge>).booth;
+    const unsubscribeBooth = boothBridge?.subscribe((nextSnapshot) => {
+      setSnapshot(nextSnapshot);
+    });
+    if (boothBridge) {
+      void boothBridge.getSnapshot().then((result) => {
+        if (result.ok) setSnapshot(result.data);
+      });
+    }
+    const unsubscribeCamera = boothBridge?.onCameraConfigChange?.((nextConfig) => {
+      setCameraConfig(nextConfig);
+    });
+    if (boothBridge) {
+      void boothBridge.getCameras().then((result) => {
+        if (result.ok) setCameraConfig(result.data);
+      });
+    }
+
     return () => {
       unsubscribe();
+      unsubscribeBooth?.();
+      unsubscribeCamera?.();
     };
   }, []);
+
+  const captureSessionId =
+    snapshot &&
+    (snapshot.screen === 'countdown' ||
+      snapshot.screen === 'capturing' ||
+      snapshot.screen === 'shot_review')
+      ? snapshot.sessionId
+      : null;
+
+  useEffect(() => {
+    if (!captureSessionId) return;
+    const bridge = getBridge();
+    const boothBridge = bridge ? (bridge as Partial<GraceBoothBridge>).booth : undefined;
+    if (!boothBridge) return;
+    void boothBridge.getCameras().then((result) => {
+      if (result.ok && mountedRef.current) setCameraConfig(result.data);
+    });
+  }, [captureSessionId]);
+
+  const qrOccupyingScreen =
+    stationState.status === 'error' ||
+    (stationState.status === 'active' &&
+      Boolean(stationState.collageUrl && stationState.qrImageUrl));
+
+  const captureActive =
+    snapshot !== null &&
+    (snapshot.screen === 'countdown' ||
+      snapshot.screen === 'capturing' ||
+      snapshot.screen === 'shot_review');
+
+  const showLiveView = !qrOccupyingScreen && captureActive;
+  const livePhaseActive =
+    showLiveView && (snapshot.screen === 'countdown' || snapshot.screen === 'capturing');
+  const activeAdapter = cameraConfig?.adapter ?? 'webcam';
+  const webcamLiveEnabled =
+    livePhaseActive &&
+    snapshot.cameraPreviewEnabled &&
+    (activeAdapter === 'webcam' || activeAdapter === 'internal_webcam');
+  const nikonLiveEnabled =
+    livePhaseActive && snapshot.cameraPreviewEnabled && activeAdapter === 'nikon';
+
+  const cameraStream = useCameraStream(
+    webcamLiveEnabled,
+    cameraConfig?.deviceId ?? null,
+    cameraConfig?.resolution ?? '1080p',
+    cameraConfig?.zoomPercent ?? CAMERA_ZOOM_DEFAULT,
+  );
+  const nikonPreview = useNikonLivePreview(nikonLiveEnabled, { passive: true });
+
+  useEffect(() => {
+    if (!showLiveView || snapshot.screen !== 'countdown' || !snapshot.countdownEndsAt) {
+      return;
+    }
+    const updateCountdown = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil(((snapshot.countdownEndsAt ?? 0) - Date.now()) / 1000),
+      );
+      setCaptureSecondsRemaining(remaining);
+    };
+    updateCountdown();
+    const interval = window.setInterval(updateCountdown, 200);
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [showLiveView, snapshot?.screen, snapshot?.countdownEndsAt]);
 
   useEffect(() => {
     if (stationState.status === 'idle' || !stationState.expiresAt) {
@@ -303,6 +402,64 @@ export function QrStationScreen(): React.ReactElement {
   }
 
   if (stationState.status === 'idle' || !stationState.collageUrl || !stationState.qrImageUrl) {
+    if (showLiveView) {
+      const shotNumber = snapshot.shotNumber ?? Math.max(1, snapshot.captureCount);
+      const totalShots = snapshot.requiredShotCount ?? 3;
+      const liveZoom = cameraConfig?.zoomPercent ?? CAMERA_ZOOM_DEFAULT;
+      const liveProps = nikonLiveEnabled
+        ? {
+            liveImageUrl: nikonPreview.frameUrl,
+            liveStreamReady: nikonPreview.ready,
+            cameraZoomPercent: liveZoom,
+          }
+        : webcamLiveEnabled
+          ? {
+              liveVideoRef: cameraStream.videoRef,
+              liveStreamReady: cameraStream.ready,
+              cameraZoomPercent: liveZoom,
+            }
+          : {};
+
+      return (
+        <div className="qr-station-live" data-testid="qr-station-live-view">
+          {snapshot.screen === 'shot_review' ? (
+            <CaptureScreen
+              captureUrls={snapshot.media.captureUrls}
+              capturedPhotoUrl={snapshot.media.captureUrls[shotNumber - 1] ?? null}
+              canAcceptShot={false}
+              canRetakeShot={false}
+              onAcceptShot={() => undefined}
+              onRetakeShot={() => undefined}
+              phase="shot_review"
+              readOnly
+              shotNumber={shotNumber}
+              totalShots={totalShots}
+              {...liveProps}
+            />
+          ) : snapshot.screen === 'capturing' ? (
+            <CaptureScreen
+              phase="capturing"
+              readOnly
+              shotNumber={shotNumber}
+              totalShots={totalShots}
+              {...liveProps}
+            />
+          ) : (
+            <CaptureScreen
+              phase="countdown"
+              readOnly
+              secondsRemaining={captureSecondsRemaining}
+              shotNumber={shotNumber}
+              totalShots={totalShots}
+              {...liveProps}
+            />
+          )}
+          {recentGallery}
+          {printerIndicator}
+        </div>
+      );
+    }
+
     return (
       <main className="screen screen--qr-station qr-station--idle" data-testid="qr-station-idle">
         {recentButton}

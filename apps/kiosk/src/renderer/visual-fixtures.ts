@@ -189,8 +189,10 @@ const SETTINGS: AdminSettings = {
   cameraDeviceId: null,
   cameraResolution: '1080p',
   webcamAlwaysActive: false,
-  supabaseUrl: null,
-  supabasePublishableKey: null,
+  supabaseUrl: 'https://example.supabase.co',
+  supabasePublishableKey: 'sb_publishable_fixture_key_1234567890',
+  boothAccountEmail: 'booth@example.invalid',
+  boothAccountPassword: 'fixture-password-123',
   dualDisplay: {
     mode: 'auto',
     swapDisplays: false,
@@ -235,6 +237,18 @@ const HEALTH: AdminHealth = {
     message: 'DPAPI encryption ready.',
     checkedAt: 1_786_883_400_000,
   },
+  googlePhotos: {
+    state: 'healthy',
+    code: null,
+    message: 'Syncing to "Fixture album".',
+    checkedAt: 1_786_883_400_000,
+  },
+  displays: {
+    state: 'healthy',
+    code: null,
+    message: '2nd monitor connected (1920×1080).',
+    checkedAt: 1_786_883_400_000,
+  },
 };
 
 const JOBS: UploadJobSummary[] = [
@@ -246,7 +260,10 @@ const JOBS: UploadJobSummary[] = [
     automaticRetryIndex: 3,
     nextAttemptAt: null,
     lastErrorCode: 'connection_unavailable',
-    lastErrorMessage: 'Secure upload could not be reached.',
+    lastErrorMessage: 'Saved locally only. Retry upload to send to cloud.',
+    previewUrl: '/mock/photo-1.jpg',
+    capturedAt: 1_786_879_800_000,
+    frameName: DEFAULT_FRAME.name,
     createdAt: 1_786_879_800_000,
     updatedAt: 1_786_883_400_000,
   },

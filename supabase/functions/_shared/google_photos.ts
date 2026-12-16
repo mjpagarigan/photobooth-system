@@ -74,40 +74,13 @@ export async function createAlbumInGooglePhotos(
   }
 
   const album = (await createRes.json()) as { id: string; title?: string; productUrl?: string };
-  let shareUrl = album.productUrl || '';
-
-  // Attempt to enable public album sharing for guests
-  try {
-    const shareRes = await deps.fetchImpl(`https://photoslibrary.googleapis.com/v1/albums/${album.id}:share`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        sharedAlbumOptions: {
-          isCollaborative: false,
-          isCommentable: true,
-        },
-      }),
-    });
-    if (shareRes.ok) {
-      const shareData = (await shareRes.json()) as {
-        shareInfo?: { shareableUrl?: string };
-      };
-      if (shareData.shareInfo?.shareableUrl) {
-        shareUrl = shareData.shareInfo.shareableUrl;
-      }
-    }
-  } catch {
-    // Non-fatal fallback to productUrl
-  }
+  const shareUrl = album.productUrl || '';
 
   return {
     albumId: album.id,
     albumTitle: album.title || title,
-    shareUrl: shareUrl || album.productUrl || '',
-    productUrl: album.productUrl,
+    shareUrl,
+    ...(album.productUrl ? { productUrl: album.productUrl } : {}),
   };
 }
 
@@ -117,59 +90,61 @@ export async function listGooglePhotosAlbums(
 ): Promise<{ id: string; title: string; shareUrl?: string | undefined; productUrl?: string | undefined }[]> {
   const albums: { id: string; title: string; shareUrl?: string | undefined; productUrl?: string | undefined }[] = [];
   const seenIds = new Set<string>();
+  let pageToken: string | undefined;
 
-  // 1. Fetch user/app created albums
-  try {
-    const res = await deps.fetchImpl('https://photoslibrary.googleapis.com/v1/albums?pageSize=50', {
+  for (let page = 0; page < 4; page += 1) {
+    const endpoint = pageToken
+      ? `https://photoslibrary.googleapis.com/v1/albums?pageSize=50&pageToken=${encodeURIComponent(pageToken)}`
+      : 'https://photoslibrary.googleapis.com/v1/albums?pageSize=50';
+    const res = await deps.fetchImpl(endpoint, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        albums?: { id: string; title?: string; productUrl?: string; shareInfo?: { shareableUrl?: string } }[];
-      };
-      if (data.albums) {
-        for (const a of data.albums) {
-          if (a.id && !seenIds.has(a.id)) {
-            seenIds.add(a.id);
-            albums.push({
-              id: a.id,
-              title: a.title || 'Untitled Album',
-              shareUrl: a.shareInfo?.shareableUrl || a.productUrl,
-              productUrl: a.productUrl,
-            });
-          }
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      if (res.status === 401) {
+        throw new ApiError(
+          401,
+          'google_auth_expired',
+          `Google authentication failed: ${errText || res.statusText}`,
+        );
+      }
+      if (res.status === 403) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          `Google Photos denied album listing. Click Re-authorize to grant app-created album permissions (${errText || res.statusText}).`,
+        );
+      }
+      throw new ApiError(
+        res.status === 429 ? 429 : res.status >= 500 ? 503 : 400,
+        res.status === 429 ? 'rate_limited' : res.status >= 500 ? 'unavailable' : 'invalid_request',
+        `Google Photos album listing failed: ${errText || res.statusText}`,
+        res.status === 429 || res.status >= 500,
+      );
+    }
+
+    const data = (await res.json()) as {
+      albums?: { id: string; title?: string; productUrl?: string; shareInfo?: { shareableUrl?: string } }[];
+      nextPageToken?: string;
+    };
+    if (data.albums) {
+      for (const a of data.albums) {
+        if (a.id && !seenIds.has(a.id)) {
+          seenIds.add(a.id);
+          const shareUrl = a.shareInfo?.shareableUrl || a.productUrl;
+          albums.push({
+            id: a.id,
+            title: a.title || 'Untitled Album',
+            ...(shareUrl ? { shareUrl } : {}),
+            ...(a.productUrl ? { productUrl: a.productUrl } : {}),
+          });
         }
       }
     }
-  } catch {
-    // Fallback
-  }
 
-  // 2. Fetch shared albums
-  try {
-    const resShared = await deps.fetchImpl('https://photoslibrary.googleapis.com/v1/sharedAlbums?pageSize=50', {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (resShared.ok) {
-      const data = (await resShared.json()) as {
-        sharedAlbums?: { id: string; title?: string; productUrl?: string; shareInfo?: { shareableUrl?: string } }[];
-      };
-      if (data.sharedAlbums) {
-        for (const a of data.sharedAlbums) {
-          if (a.id && !seenIds.has(a.id)) {
-            seenIds.add(a.id);
-            albums.push({
-              id: a.id,
-              title: a.title || 'Shared Album',
-              shareUrl: a.shareInfo?.shareableUrl || a.productUrl,
-              productUrl: a.productUrl,
-            });
-          }
-        }
-      }
-    }
-  } catch {
-    // Fallback
+    if (!data.nextPageToken) break;
+    pageToken = data.nextPageToken;
   }
 
   return albums;
@@ -281,51 +256,79 @@ export async function resolveAlbumShareUrl(
   accessToken: string,
   shareUrl: string,
   deps: GooglePhotosDependencies = DEFAULT_DEPENDENCIES,
-): Promise<{ albumId: string; albumTitle: string; shareUrl: string }> {
+): Promise<{ albumId: string; albumTitle: string; shareUrl: string; productUrl?: string | undefined }> {
   const trimmed = shareUrl.trim();
+  const directAlbumId = extractGoogleAlbumId(trimmed);
 
-  // 1. If the input is already a direct Google album ID
-  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-    try {
-      const albumRes = await deps.fetchImpl(`https://photoslibrary.googleapis.com/v1/albums/${trimmed}`, {
+  // 1. Direct album ID or full photos.google.com/album/<id> URL
+  if (directAlbumId) {
+    const albumRes = await deps.fetchImpl(
+      `https://photoslibrary.googleapis.com/v1/albums/${encodeURIComponent(directAlbumId)}`,
+      {
         headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (albumRes.ok) {
-        const album = (await albumRes.json()) as { id: string; title?: string; shareInfo?: { shareableUrl?: string }; productUrl?: string };
-        return {
-          albumId: album.id,
-          albumTitle: album.title || 'Shared Album',
-          shareUrl: album.shareInfo?.shareableUrl || album.productUrl || trimmed,
-        };
-      }
-    } catch {
-      // Continue to search
+      },
+    );
+    if (albumRes.ok) {
+      const album = (await albumRes.json()) as {
+        id: string;
+        title?: string;
+        shareInfo?: { shareableUrl?: string };
+        productUrl?: string;
+      };
+      return {
+        albumId: album.id,
+        albumTitle: album.title || 'Shared Album',
+        shareUrl: album.shareInfo?.shareableUrl || album.productUrl || trimmed,
+        ...(album.productUrl ? { productUrl: album.productUrl } : {}),
+      };
     }
   }
 
-  // 2. Query user's albums and shared albums list
-  try {
-    const albums = await listGooglePhotosAlbums(accessToken, deps);
-    if (albums.length > 0) {
-      const found = albums.find(
-        (a) => a.shareUrl === trimmed || a.productUrl === trimmed || a.id === trimmed,
-      );
-      if (found) {
-        return {
-          albumId: found.id,
-          albumTitle: found.title || 'Shared Album',
-          shareUrl: found.shareUrl || found.productUrl || trimmed,
-        };
-      }
+  // 2. Query app-created albums list
+  const albums = await listGooglePhotosAlbums(accessToken, deps);
+  if (albums.length > 0) {
+    const found = albums.find(
+      (a) =>
+        a.shareUrl === trimmed ||
+        a.productUrl === trimmed ||
+        a.id === trimmed ||
+        (directAlbumId !== null && a.id === directAlbumId),
+    );
+    if (found) {
+      return {
+        albumId: found.id,
+        albumTitle: found.title || 'Shared Album',
+        shareUrl: found.shareUrl || found.productUrl || trimmed,
+        ...(found.productUrl ? { productUrl: found.productUrl } : {}),
+      };
     }
-  } catch {
-    // Continue
   }
 
-  // If still not matched, explain to the operator that albums must be created via the Photobooth
+  if (trimmed.includes('photos.app.goo.gl')) {
+    throw new ApiError(
+      400,
+      'invalid_request',
+      'Short links (photos.app.goo.gl) cannot be resolved through the Google Photos API. Click "Browse My Google Albums" below or create a new album through the photobooth.',
+    );
+  }
+
   throw new ApiError(
     400,
     'invalid_request',
-    'Could not resolve album. Google Photos API requires the album to be created through the photobooth so photos can be streamed into it. Please click "Create & Select" under "Create new shared event album".',
+    'Could not resolve album. Google Photos API requires the album to be created through the photobooth so photos can be streamed into it. Please click "Create & Select" or "Browse My Google Albums".',
   );
+}
+
+function extractGoogleAlbumId(input: string): string | null {
+  if (!input.startsWith('http://') && !input.startsWith('https://')) {
+    return input.length > 0 ? input : null;
+  }
+  try {
+    const parsed = new URL(input);
+    if (parsed.hostname !== 'photos.google.com') return null;
+    const match = parsed.pathname.match(/^\/(?:lr\/)?album\/([^/?#]+)/);
+    return match?.[1] ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
 }

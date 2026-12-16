@@ -28,6 +28,7 @@ const PHOTO_AVAILABILITY_TIMEOUT_MS = 5_000;
 
 export type DeliveryClient = {
   isConfigured(): boolean;
+  getConfiguredOptions?(): SupabaseDeliveryOptions;
   reconfigure(options: SupabaseDeliveryOptions): void;
   ensureAuthenticated(): Promise<void>;
   connect(email: string, password: string): Promise<void>;
@@ -44,15 +45,20 @@ export type DeliveryClient = {
   checkPhotoAvailability(publicToken: string, publicPageOrigin: string): Promise<PhotoAvailability>;
   authorizePhotoRepair(request: AuthorizePhotoRepairRequest): Promise<AuthorizePhotoRepairResponse>;
   confirmPhotoRepair(request: ConfirmPhotoRepairRequest): Promise<ConfirmUploadResponse>;
-  getGooglePhotosStatus?(albumId?: string | null): Promise<GooglePhotosStatus>;
+  getGooglePhotosStatus?(
+    albumId?: string | null,
+    options?: { verifyAuth?: boolean },
+  ): Promise<GooglePhotosStatus>;
   saveGooglePhotosConfig?(config: GooglePhotosConfig): Promise<void>;
   createGooglePhotosAlbum?(
     title: string,
-  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
-  listGooglePhotosAlbums?(): Promise<{ id: string; title: string; shareUrl?: string }[]>;
+  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string; productUrl?: string }>;
+  listGooglePhotosAlbums?(): Promise<
+    { id: string; title: string; shareUrl?: string; productUrl?: string }[]
+  >;
   resolveGooglePhotosAlbum?(
     shareUrl: string,
-  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string }>;
+  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string; productUrl?: string }>;
   syncGooglePhotosNow?(): Promise<{ processed: number; succeeded: number; failed: number }>;
   testGooglePhotosUpload?(
     albumId?: string | null,
@@ -111,6 +117,10 @@ export class SupabaseDeliveryClient implements DeliveryClient {
 
   isConfigured(): boolean {
     return this.client !== null;
+  }
+
+  getConfiguredOptions(): SupabaseDeliveryOptions {
+    return { ...this.options };
   }
 
   async ensureAuthenticated(): Promise<void> {
@@ -290,10 +300,14 @@ export class SupabaseDeliveryClient implements DeliveryClient {
     return ConfirmUploadResponseSchema.parse(await this.invokeFunction('repair-photo', request));
   }
 
-  async getGooglePhotosStatus(albumId?: string | null): Promise<GooglePhotosStatus> {
+  async getGooglePhotosStatus(
+    albumId?: string | null,
+    options?: { verifyAuth?: boolean },
+  ): Promise<GooglePhotosStatus> {
     const res = await this.invokeFunction('google-photos-auth', {
       action: 'get-status',
       albumId: albumId ?? null,
+      ...(options?.verifyAuth ? { verifyAuth: true } : {}),
     });
     return GooglePhotosStatusSchema.parse(res);
   }
@@ -304,36 +318,38 @@ export class SupabaseDeliveryClient implements DeliveryClient {
 
   async createGooglePhotosAlbum(
     title: string,
-  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string }> {
+  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string; productUrl?: string }> {
     const res = (await this.invokeFunction('google-photos-auth', {
       action: 'create-album',
       title,
     })) as {
       ok: boolean;
-      data: { albumId: string; albumTitle: string; shareUrl: string };
+      data: { albumId: string; albumTitle: string; shareUrl: string; productUrl?: string };
     };
     return res.data;
   }
 
-  async listGooglePhotosAlbums(): Promise<{ id: string; title: string; shareUrl?: string }[]> {
+  async listGooglePhotosAlbums(): Promise<
+    { id: string; title: string; shareUrl?: string; productUrl?: string }[]
+  > {
     const res = (await this.invokeFunction('google-photos-auth', {
       action: 'list-albums',
     })) as {
       ok: boolean;
-      data: { albums: { id: string; title: string; shareUrl?: string }[] };
+      data: { albums: { id: string; title: string; shareUrl?: string; productUrl?: string }[] };
     };
     return res.data.albums;
   }
 
   async resolveGooglePhotosAlbum(
     shareUrl: string,
-  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string }> {
+  ): Promise<{ albumId: string; albumTitle: string; shareUrl: string; productUrl?: string }> {
     const res = (await this.invokeFunction('google-photos-auth', {
       action: 'resolve-album',
       shareUrl,
     })) as {
       ok: boolean;
-      data: { albumId: string; albumTitle: string; shareUrl: string };
+      data: { albumId: string; albumTitle: string; shareUrl: string; productUrl?: string };
     };
     return res.data;
   }

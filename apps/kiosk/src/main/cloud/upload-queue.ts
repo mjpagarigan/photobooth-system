@@ -65,16 +65,51 @@ export class UploadQueue extends EventEmitter {
     this.wake();
   }
 
+  reconcileLocalOnlyUploads(): number {
+    let reclassified = 0;
+    const jobs = this.repository.listSucceededUploadJobs();
+    for (const job of jobs) {
+      const session = this.repository.getSession(job.sessionId);
+      if (!session?.publicSecretRef) continue;
+      try {
+        const secret = this.readDeliverySecret(session.publicSecretRef);
+        const isLocalReceipt = Boolean(secret.ready?.publicPageOrigin.startsWith('http://'));
+        const isFakeLocalCloudId =
+          session.cloudPhotoSessionId === null || session.cloudPhotoSessionId === session.id;
+        if (isLocalReceipt && isFakeLocalCloudId) {
+          this.repository.reclassifyLocalOnlySucceededUpload(
+            job.id,
+            session.id,
+            session.cloudPhotoSessionId === session.id,
+            this.now(),
+          );
+          reclassified += 1;
+        }
+      } catch {
+        // Ignore unreadable legacy records
+      }
+    }
+    return reclassified;
+  }
+
   completeOffline(sessionId: string): Promise<void> {
     const job = this.repository.getUploadJobForSession(sessionId);
     if (!job) {
       throw new AppError('upload_job_missing', 'The upload job could not be found.');
     }
     const session = this.repository.requireSession(sessionId);
-    if (session.state !== 'uploading') {
+    if (
+      session.state !== 'uploading' &&
+      session.state !== 'ready' &&
+      session.state !== 'final' &&
+      session.state !== 'attract'
+    ) {
       this.repository.transitionSession(session.id, [session.state], 'uploading', {}, this.now());
     }
-    this.generateLocalReceipt(job);
+    this.generateLocalReceipt(job, {
+      code: 'saved_locally_offline',
+      message: 'Saved locally only. Retry upload to send to cloud.',
+    });
     return Promise.resolve();
   }
 
@@ -139,7 +174,13 @@ export class UploadQueue extends EventEmitter {
     }
   }
 
-  private generateLocalReceipt(job: StoredUploadJob): void {
+  private generateLocalReceipt(
+    job: StoredUploadJob,
+    fallbackReason: { code: string; message: string } = {
+      code: 'saved_locally_offline',
+      message: 'Saved locally only. Retry upload to send to cloud.',
+    },
+  ): void {
     const session = this.repository.requireSession(job.sessionId);
     if (!session.collageAssetId) {
       throw new AppError('collage_missing', 'The local collage is missing.');
@@ -149,7 +190,6 @@ export class UploadQueue extends EventEmitter {
       throw new AppError('collage_missing', 'The local collage is missing.');
     }
 
-    const localPhotoSessionId = session.cloudPhotoSessionId ?? session.id;
     const token = randomBytes(32).toString('base64url');
     const readyAtDate = new Date(this.now());
     const expiresAtDate = new Date(this.now() + 30 * 24 * 60 * 60 * 1_000);
@@ -169,40 +209,38 @@ export class UploadQueue extends EventEmitter {
 
     const deliverySecret: PublicDeliverySecret = {
       version: 1,
-      photoSessionId: localPhotoSessionId,
+      photoSessionId: session.id,
       publicToken: token,
       ready: confirmed,
     };
 
-    let secretRef = session.publicSecretRef;
-    if (!secretRef) {
-      secretRef = this.secrets.writeNamedJson(`public-delivery-${session.id}`, deliverySecret);
-      try {
-        this.repository.attachCloudUpload(job.sessionId, localPhotoSessionId, secretRef);
-      } catch (error) {
-        this.secrets.delete(secretRef);
-        throw error;
-      }
-    } else {
-      this.secrets.replaceJson(secretRef, deliverySecret);
-    }
+    const secretRef = session.publicSecretRef
+      ? (this.secrets.replaceJson(session.publicSecretRef, deliverySecret), session.publicSecretRef)
+      : this.secrets.writeNamedJson(`public-delivery-${session.id}`, deliverySecret);
     this.offlineDeliveryServer?.registerToken(token, session.id, asset.id);
 
-    this.repository.markUploadReady(job.id, {
-      cloudPhotoSessionId: localPhotoSessionId,
-      publicSecretRef: secretRef,
-      readyAt: readyAtDate.getTime(),
-      expiresAt: expiresAtDate.getTime(),
-    });
+    this.repository.markUploadLocalFallback(
+      job.id,
+      {
+        publicSecretRef: secretRef,
+        readyAt: readyAtDate.getTime(),
+        expiresAt: expiresAtDate.getTime(),
+        errorCode: fallbackReason.code.slice(0, 80),
+        errorMessage: fallbackReason.message.slice(0, 300),
+      },
+      this.now(),
+    );
     this.emit('ready', job.sessionId);
   }
 
   private async processJob(job: StoredUploadJob): Promise<void> {
-    let attemptStarted = false;
     const continuingAfterCapabilityExpiry = job.lastErrorCode === 'signed_upload_expired';
     try {
       if (!this.delivery.isConfigured()) {
-        this.generateLocalReceipt(job);
+        this.generateLocalReceipt(job, {
+          code: 'cloud_unconfigured',
+          message: 'Cloud delivery is not configured. Photo saved locally only.',
+        });
         return;
       }
       await this.delivery.ensureAuthenticated();
@@ -210,7 +248,6 @@ export class UploadQueue extends EventEmitter {
         this.repository.continueUploadAttempt(job.id, this.leaseOwner, this.now());
       } else {
         this.repository.beginUploadAttempt(job.id, this.leaseOwner, this.now());
-        attemptStarted = true;
       }
       const session = this.repository.requireSession(job.sessionId);
       if (!session.collageAssetId)
@@ -221,8 +258,22 @@ export class UploadQueue extends EventEmitter {
       }
       const bytes = this.vault.read(asset.encryptedPath);
 
-      let remotePhotoSessionId = session.cloudPhotoSessionId;
+      let remotePhotoSessionId =
+        session.cloudPhotoSessionId && session.cloudPhotoSessionId !== session.id
+          ? session.cloudPhotoSessionId
+          : null;
       let secretRef = session.publicSecretRef;
+      let existingLocalReady: ConfirmUploadResponse | null = null;
+      if (secretRef) {
+        try {
+          const existing = this.readDeliverySecret(secretRef);
+          if (existing.ready?.publicPageOrigin.startsWith('http://')) {
+            existingLocalReady = existing.ready;
+          }
+        } catch {
+          // Ignore unreadable legacy secret
+        }
+      }
       let deliverySecret: PublicDeliverySecret;
       let upload: {
         storagePath: string;
@@ -251,14 +302,15 @@ export class UploadQueue extends EventEmitter {
           version: 1,
           photoSessionId: created.photoSessionId,
           publicToken: created.publicToken,
-          ready: null,
+          ready: existingLocalReady,
         };
+        const previousSecretRef = secretRef;
         secretRef = this.secrets.writeNamedJson(`public-delivery-${session.id}`, deliverySecret);
         remotePhotoSessionId = created.photoSessionId;
         try {
           this.repository.attachCloudUpload(job.sessionId, remotePhotoSessionId, secretRef);
         } catch (error) {
-          this.secrets.delete(secretRef);
+          if (!previousSecretRef) this.secrets.delete(secretRef);
           throw error;
         }
         upload = created.upload;
@@ -317,20 +369,26 @@ export class UploadQueue extends EventEmitter {
       this.emit('ready', job.sessionId);
     } catch (error) {
       if (error instanceof DeliveryFailure && error.code === 'cloud_unconfigured') {
-        this.generateLocalReceipt(job);
+        this.generateLocalReceipt(job, {
+          code: 'cloud_unconfigured',
+          message: 'Cloud delivery is not configured. Photo saved locally only.',
+        });
         return;
       }
       const safe = toSafeError(error);
       if (error instanceof DeliveryFailure && error.kind === 'auth') {
-        this.repository.requeueUploadWithoutFailure(
+        this.repository.markUploadFailure(
           job.id,
-          this.leaseOwner,
-          attemptStarted,
-          this.now() + MAX_TIMER_MS,
-          continuingAfterCapabilityExpiry ? 'signed_upload_expired' : safe.code.slice(0, 80),
-          continuingAfterCapabilityExpiry
-            ? 'The upload authorization expired and will be renewed.'
-            : safe.safeMessage.slice(0, 300),
+          {
+            retryAt: null,
+            retryIndex: 0,
+            errorCode: continuingAfterCapabilityExpiry
+              ? 'signed_upload_expired'
+              : safe.code.slice(0, 80),
+            errorMessage: continuingAfterCapabilityExpiry
+              ? 'The upload authorization expired and will be renewed.'
+              : safe.safeMessage.slice(0, 300),
+          },
           this.now(),
         );
         this.emit('auth-required', job.sessionId);

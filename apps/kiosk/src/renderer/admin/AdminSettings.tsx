@@ -9,6 +9,8 @@ import {
   Cloud,
   Copy,
   Desktop,
+  Eye,
+  EyeSlash,
   FileLock,
   Images,
   Key,
@@ -54,6 +56,7 @@ import {
 import { SettingsOverview } from './SettingsOverview';
 import { CaptureSettingsCard } from './CaptureSettingsCard';
 import { PrinterSettingsCard } from './PrinterSettingsCard';
+import { RetryImage } from '../components/DeliveryImage';
 
 function formatTimestamp(value: number | null): string {
   if (!value) {
@@ -219,6 +222,9 @@ export function AdminSettings({
   >([]);
   const [hasRefreshToken, setHasRefreshToken] = useState(true);
   const [hasCredentials, setHasCredentials] = useState(true);
+  const [authValid, setAuthValid] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [googleActionBusy, setGoogleActionBusy] = useState<string | null>(null);
   const [googleStats, setGoogleStats] = useState({
     syncedCount: 0,
     pendingCount: 0,
@@ -226,6 +232,40 @@ export function AdminSettings({
   });
   const [copiedLink, setCopiedLink] = useState(false);
   const [googleFeedback, setGoogleFeedback] = useState<string | null>(null);
+  const statsLoadedRef = useRef(false);
+  const pollInFlightRef = useRef(false);
+
+  const isAuthErrorMessage = (message: string | null | undefined): boolean => {
+    if (!message) return false;
+    const lower = message.toLowerCase();
+    return (
+      lower.includes('invalid_grant') ||
+      lower.includes('google_auth_expired') ||
+      lower.includes('google authentication failed') ||
+      lower.includes('re-authorize') ||
+      lower.includes('token has been expired or revoked')
+    );
+  };
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  useEffect(() => {
+    const next = settingsRef.current;
+    setGoogleFormsUrl(next.googleFormsUrl ?? '');
+    setRecruitmentButtonText(next.recruitmentButtonText);
+    setLanEnabled(next.lan.enabled);
+    setLanBindHost(next.lan.bindHost);
+    setLanPort(String(next.lan.port));
+    setDualMode(next.dualDisplay.mode);
+    setSwapDisplays(next.dualDisplay.swapDisplays);
+    setQrDismissSeconds(next.dualDisplay.qrDismissSeconds);
+    setGooglePhotosEnabled(next.googlePhotos.enabled);
+    setGooglePhotosEmail(next.googlePhotos.connectedEmail ?? '');
+    setGooglePhotosShareUrl(next.googlePhotos.albumShareUrl ?? '');
+    setGooglePhotosAlbumTitle(next.googlePhotos.albumTitle ?? '');
+    setGooglePhotosAlbumId(next.googlePhotos.albumId ?? '');
+  }, [settings.revision]);
 
   const persistGooglePhotosConfig = async (
     overrides: {
@@ -261,88 +301,131 @@ export function AdminSettings({
       });
       if (res.ok) {
         onRefresh();
+      } else {
+        setGoogleFeedback(`Could not save Google Photos settings: ${res.error.message}`);
       }
       return res;
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save Google Photos settings.';
+      setGoogleFeedback(msg);
       return null;
     }
   };
 
-  const fetchGoogleStatus = async () => {
+  const fetchGoogleStatus = async (verifyAuth = false) => {
     const bridge = window.graceBooth;
     if (!bridge?.admin.getGooglePhotosStatus) return;
+    if (!verifyAuth && pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
+    if (verifyAuth) {
+      setGoogleActionBusy('check-auth');
+      setGoogleFeedback('Verifying Google Photos authorization...');
+    }
     try {
-      const res = await bridge.admin.getGooglePhotosStatus();
+      const res = await bridge.admin.getGooglePhotosStatus(verifyAuth ? { verifyAuth: true } : {});
       if (res.ok) {
-        if (res.data.config.connectedEmail) {
-          setGooglePhotosEmail(res.data.config.connectedEmail);
+        const remoteEmail = res.data.config.connectedEmail;
+        if (remoteEmail) {
+          setGooglePhotosEmail(remoteEmail);
         } else if (!res.data.hasRefreshToken) {
           setGooglePhotosEmail('');
         }
-        setGoogleStats(res.data.stats);
+        const remoteReachable = !res.data.authError?.toLowerCase().includes('unreachable');
+        if (remoteReachable || !statsLoadedRef.current) {
+          setGoogleStats(res.data.stats);
+          if (remoteReachable) statsLoadedRef.current = true;
+        }
         setHasRefreshToken(res.data.hasRefreshToken);
         setHasCredentials(res.data.hasCredentials);
+        const valid = res.data.authValid ?? res.data.hasRefreshToken;
+        setAuthValid(valid);
+        setAuthError(res.data.authError ?? null);
+        if (verifyAuth) {
+          if (!res.data.hasCredentials) {
+            setGoogleFeedback('Google OAuth secrets are missing in Supabase Edge Functions.');
+          } else if (!remoteEmail && !res.data.hasRefreshToken) {
+            setGoogleFeedback(
+              'No Google account is authorized yet. Click "Authorize Google Account" to connect.',
+            );
+          } else if (!valid || !res.data.hasRefreshToken) {
+            setGoogleFeedback(
+              res.data.authError
+                ? `Google authorization expired: ${res.data.authError} Click "Re-authorize".`
+                : 'Google authorization expired or revoked. Click "Re-authorize".',
+            );
+          } else {
+            setGoogleFeedback(
+              `Google Photos authorization is active${remoteEmail ? ` for ${remoteEmail}` : ''}.`,
+            );
+          }
+          onRefresh();
+        }
+      } else if (verifyAuth) {
+        if (isAuthErrorMessage(res.error.message)) setAuthValid(false);
+        setGoogleFeedback(`Could not check Google Photos status: ${res.error.message}`);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      if (verifyAuth) {
+        const msg = err instanceof Error ? err.message : 'Could not check Google Photos status.';
+        setGoogleFeedback(msg);
+      }
+    } finally {
+      pollInFlightRef.current = false;
+      if (verifyAuth) setGoogleActionBusy(null);
     }
   };
 
+  const fetchGoogleStatusRef = useRef(fetchGoogleStatus);
+  fetchGoogleStatusRef.current = fetchGoogleStatus;
+
   useEffect(() => {
+    if (section !== 'google') return;
     let mounted = true;
-    const fetchStatus = async () => {
-      const bridge = window.graceBooth;
-      if (!bridge?.admin.getGooglePhotosStatus) return;
-      try {
-        const res = await bridge.admin.getGooglePhotosStatus();
-        if (res.ok && mounted) {
-          if (res.data.config.connectedEmail) {
-            setGooglePhotosEmail(res.data.config.connectedEmail);
-          } else if (!res.data.hasRefreshToken) {
-            setGooglePhotosEmail('');
-          }
-          setGoogleStats(res.data.stats);
-          setHasRefreshToken(res.data.hasRefreshToken);
-          setHasCredentials(res.data.hasCredentials);
-        }
-      } catch {
-        // ignore
-      }
+    const poll = () => {
+      if (!mounted) return;
+      void fetchGoogleStatusRef.current(false);
     };
-    void fetchStatus();
-    const interval = setInterval(() => {
-      void fetchStatus();
-    }, 3000);
-    const onFocus = () => void fetchStatus();
+    poll();
+    const interval = setInterval(poll, 10_000);
+    const onFocus = () => poll();
     window.addEventListener('focus', onFocus);
     return () => {
       mounted = false;
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [section]);
 
   const handleResolveAlbum = async () => {
     const bridge = window.graceBooth;
     if (!bridge?.admin.resolveGooglePhotosAlbum || !googlePhotosShareUrl.trim()) return;
+    setGoogleActionBusy('resolve');
     setGoogleFeedback('Resolving album...');
     try {
       const res = await bridge.admin.resolveGooglePhotosAlbum(googlePhotosShareUrl.trim());
       if (res.ok) {
         setGooglePhotosAlbumTitle(res.data.albumTitle);
         setGooglePhotosAlbumId(res.data.albumId);
+        setGooglePhotosShareUrl(res.data.shareUrl);
         setGoogleFeedback(`Resolved: ${res.data.albumTitle}`);
         void persistGooglePhotosConfig({
           albumId: res.data.albumId,
           albumTitle: res.data.albumTitle,
-          albumShareUrl: googlePhotosShareUrl.trim(),
+          albumShareUrl: res.data.shareUrl,
         });
       } else {
+        if (isAuthErrorMessage(res.error.message)) {
+          setAuthValid(false);
+          setAuthError(res.error.message);
+        }
         setGoogleFeedback(`Could not resolve album: ${res.error.message}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error resolving album link.';
+      if (isAuthErrorMessage(msg)) setAuthValid(false);
       setGoogleFeedback(msg);
+    } finally {
+      setGoogleActionBusy(null);
     }
   };
 
@@ -350,6 +433,7 @@ export function AdminSettings({
     const bridge = window.graceBooth;
     const title = newAlbumTitle.trim() || 'M.A.T. Photobooth';
     if (!bridge?.admin.createGooglePhotosAlbum) return;
+    setGoogleActionBusy('create');
     setGoogleFeedback(`Creating shared album "${title}" in Google Photos...`);
     try {
       const res = await bridge.admin.createGooglePhotosAlbum(title);
@@ -359,6 +443,8 @@ export function AdminSettings({
         setGooglePhotosShareUrl(res.data.shareUrl);
         setGooglePhotosEnabled(true);
         setNewAlbumTitle('');
+        setAuthValid(true);
+        setAuthError(null);
         setGoogleFeedback(`Shared album "${res.data.albumTitle}" created and active!`);
         await bridge.admin.saveGooglePhotosConfig({
           enabled: true,
@@ -369,41 +455,59 @@ export function AdminSettings({
         });
         onRefresh();
       } else {
+        if (isAuthErrorMessage(res.error.message)) {
+          setAuthValid(false);
+          setAuthError(res.error.message);
+        }
         setGoogleFeedback(`Failed to create album: ${res.error.message}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create album in Google Photos.';
+      if (isAuthErrorMessage(msg)) setAuthValid(false);
       setGoogleFeedback(msg);
+    } finally {
+      setGoogleActionBusy(null);
     }
   };
 
   const handleLoadAlbums = async () => {
     const bridge = window.graceBooth;
     if (!bridge?.admin.listGooglePhotosAlbums) return;
+    setGoogleActionBusy('browse');
     setGoogleFeedback('Fetching albums from Google Photos...');
     try {
       const res = await bridge.admin.listGooglePhotosAlbums();
       if (res.ok) {
         setAvailableAlbums(res.data);
+        setAuthValid(true);
+        setAuthError(null);
         if (res.data.length === 0) {
           setGoogleFeedback(
-            'No albums found in your Google Photos library. Use "Create & Select" above to make one.',
+            'No Photobooth-created albums found yet. Use "Create & Select" above to make one.',
           );
         } else {
           setGoogleFeedback(`Loaded ${res.data.length} album(s) from Google Photos.`);
         }
       } else {
+        if (isAuthErrorMessage(res.error.message)) {
+          setAuthValid(false);
+          setAuthError(res.error.message);
+        }
         setGoogleFeedback(`Failed to fetch albums: ${res.error.message}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch albums from Google Photos.';
+      if (isAuthErrorMessage(msg)) setAuthValid(false);
       setGoogleFeedback(msg);
+    } finally {
+      setGoogleActionBusy(null);
     }
   };
 
   const handleSyncNow = async () => {
     const bridge = window.graceBooth;
     if (!bridge?.admin.syncGooglePhotosNow) return;
+    setGoogleActionBusy('sync');
     setGoogleFeedback('Syncing queued photos to Google Photos...');
     try {
       const res = await bridge.admin.syncGooglePhotosNow();
@@ -411,13 +515,20 @@ export function AdminSettings({
         setGoogleFeedback(
           `Sync complete: ${res.data.succeeded} uploaded, ${res.data.failed} failed (${res.data.processed} processed).`,
         );
+        await fetchGoogleStatus(false);
         onRefresh();
       } else {
+        if (isAuthErrorMessage(res.error.message)) {
+          setAuthValid(false);
+          setAuthError(res.error.message);
+        }
         setGoogleFeedback(`Sync operation failed: ${res.error.message}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to execute sync.';
       setGoogleFeedback(msg);
+    } finally {
+      setGoogleActionBusy(null);
     }
   };
 
@@ -425,6 +536,7 @@ export function AdminSettings({
     event?.preventDefault();
     const bridge = window.graceBooth;
     if (!bridge?.admin.saveGooglePhotosConfig) return;
+    setGoogleActionBusy('save');
     setGoogleFeedback('Saving configuration...');
     try {
       const res = await bridge.admin.saveGooglePhotosConfig({
@@ -438,18 +550,25 @@ export function AdminSettings({
         setGoogleFeedback('Google Photos configuration saved.');
         onRefresh();
       } else {
-        setGoogleFeedback('Failed to save configuration.');
+        setGoogleFeedback(`Failed to save configuration: ${res.error.message}`);
       }
     } catch {
       setGoogleFeedback('Failed to save Google Photos configuration.');
+    } finally {
+      setGoogleActionBusy(null);
     }
   };
 
   const handleConnectGoogleOAuth = () => {
-    const baseUrl = supabaseUrl
-      ? supabaseUrl.replace(/\/$/, '')
-      : 'https://bejgkclvsfbkpkflftxu.supabase.co';
-    const authUrl = `${baseUrl}/functions/v1/google-photos-auth`;
+    const trimmedInput = supabaseUrl.trim();
+    const trimmedSaved = settings.supabaseUrl?.trim();
+    const baseUrl =
+      trimmedInput.length > 0
+        ? trimmedInput
+        : trimmedSaved && trimmedSaved.length > 0
+          ? trimmedSaved
+          : 'https://bejgkclvsfbkpkflftxu.supabase.co';
+    const authUrl = `${baseUrl.replace(/\/$/, '')}/functions/v1/google-photos-auth`;
 
     const bridge = window.graceBooth;
     if (bridge?.admin.openExternalUrl) {
@@ -486,6 +605,7 @@ export function AdminSettings({
       );
       return;
     }
+    setGoogleActionBusy('test');
     setGoogleFeedback('Sending test photo to Google Photos...');
     try {
       const unsavedSelection =
@@ -507,44 +627,74 @@ export function AdminSettings({
       }
       const res = await bridge.admin.testGooglePhotosUpload();
       if (res.ok) {
+        if (!res.data.success && isAuthErrorMessage(res.data.message)) {
+          setAuthValid(false);
+          setAuthError(res.data.message);
+        }
         setGoogleFeedback(res.data.message);
       } else {
+        if (isAuthErrorMessage(res.error.message)) {
+          setAuthValid(false);
+          setAuthError(res.error.message);
+        }
         setGoogleFeedback(`Test photo failed: ${res.error.message}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Test photo failed.';
       setGoogleFeedback(msg);
+    } finally {
+      setGoogleActionBusy(null);
     }
   };
 
   const handleDisconnectGoogle = async () => {
     const bridge = window.graceBooth;
     if (!bridge?.admin.disconnectGooglePhotos) return;
+    setGoogleActionBusy('disconnect');
     try {
-      await bridge.admin.disconnectGooglePhotos();
-      setGooglePhotosEnabled(false);
-      setGooglePhotosEmail('');
-      setGooglePhotosAlbumId('');
-      setGooglePhotosAlbumTitle('');
-      setGooglePhotosShareUrl('');
-      setGoogleFeedback('Google Photos disconnected.');
-      onRefresh();
+      const res = await bridge.admin.disconnectGooglePhotos();
+      if (res.ok) {
+        setGooglePhotosEnabled(false);
+        setGooglePhotosEmail('');
+        setGooglePhotosAlbumId('');
+        setGooglePhotosAlbumTitle('');
+        setGooglePhotosShareUrl('');
+        setAvailableAlbums([]);
+        setHasRefreshToken(false);
+        setAuthValid(false);
+        setAuthError(null);
+        setGoogleFeedback('Google Photos disconnected.');
+        onRefresh();
+      } else {
+        setGoogleFeedback(`Failed to disconnect Google Photos: ${res.error.message}`);
+      }
     } catch {
       setGoogleFeedback('Failed to disconnect Google Photos.');
+    } finally {
+      setGoogleActionBusy(null);
     }
   };
 
   useEffect(() => {
     const bridge = window.graceBooth;
-    if (bridge?.admin.getDisplays) {
-      void bridge.admin
-        .getDisplays()
-        .then((res) => {
-          if (res.ok) setDisplays(res.data);
-        })
-        .catch(() => setDisplays([]));
-    }
-  }, []);
+    if (!bridge?.admin.getDisplays) return;
+    let active = true;
+    void bridge.admin
+      .getDisplays()
+      .then((res) => {
+        if (active && res.ok) setDisplays(res.data);
+      })
+      .catch(() => {
+        if (active) setDisplays([]);
+      });
+    const unsubscribe = bridge.admin.onDisplaysChange?.((nextDisplays) => {
+      if (active) setDisplays(nextDisplays);
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [settings.revision, health?.displays?.checkedAt]);
 
   const handleSwap = async () => {
     const bridge = window.graceBooth;
@@ -579,12 +729,19 @@ export function AdminSettings({
       setLocalError('Dual display settings could not be saved.');
     }
   };
-  const [supabaseUrl, setSupabaseUrl] = useState(settings.supabaseUrl ?? '');
+  const cloudHealthy = health?.cloud.state === 'healthy';
+  const cloudDegraded = health?.cloud.state === 'degraded';
+  const [supabaseUrl, setSupabaseUrl] = useState(cloudHealthy ? (settings.supabaseUrl ?? '') : '');
   const [supabasePublishableKey, setSupabasePublishableKey] = useState(
-    settings.supabasePublishableKey ?? '',
+    cloudHealthy ? (settings.supabasePublishableKey ?? '') : '',
   );
-  const [email, setEmail] = useState('');
-  const [cloudPassword, setCloudPassword] = useState('');
+  const [email, setEmail] = useState(cloudHealthy ? (settings.boothAccountEmail ?? '') : '');
+  const [cloudPassword, setCloudPassword] = useState(
+    cloudHealthy ? (settings.boothAccountPassword ?? '') : '',
+  );
+  const [showPublishableKey, setShowPublishableKey] = useState(false);
+  const [showCloudPassword, setShowCloudPassword] = useState(false);
+  const previousCloudHealthyRef = useRef(cloudHealthy);
   const [certificatePassphrase, setCertificatePassphrase] = useState('');
   const [validation, setValidation] = useState<{
     section: SettingsSection;
@@ -594,7 +751,34 @@ export function AdminSettings({
   const setLocalError = (message: string | null) =>
     setValidation(message ? { section, message } : null);
 
+  useEffect(() => {
+    if (cloudHealthy) {
+      setSupabaseUrl(settings.supabaseUrl ?? '');
+      setSupabasePublishableKey(settings.supabasePublishableKey ?? '');
+      setEmail(settings.boothAccountEmail ?? '');
+      setCloudPassword(settings.boothAccountPassword ?? '');
+    } else if (previousCloudHealthyRef.current) {
+      setSupabaseUrl('');
+      setSupabasePublishableKey('');
+      setEmail('');
+      setCloudPassword('');
+      setShowPublishableKey(false);
+      setShowCloudPassword(false);
+    }
+    previousCloudHealthyRef.current = cloudHealthy;
+  }, [
+    cloudHealthy,
+    settings.supabaseUrl,
+    settings.supabasePublishableKey,
+    settings.boothAccountEmail,
+    settings.boothAccountPassword,
+  ]);
+
   const failedJobs = useMemo(() => jobs.filter((job) => job.state === 'failed'), [jobs]);
+  const queueJobs = useMemo(
+    () => jobs.filter((job) => job.state !== 'succeeded' && job.state !== 'cancelled'),
+    [jobs],
+  );
 
   const saveSettings = (event?: React.SyntheticEvent) => {
     event?.preventDefault();
@@ -689,7 +873,6 @@ export function AdminSettings({
       formattedUrl || null,
       supabasePublishableKey.trim() || null,
     );
-    setCloudPassword('');
   };
 
   const chooseCertificate = () => {
@@ -939,12 +1122,46 @@ export function AdminSettings({
                   <div>
                     <h3>Screen 2 and QR delivery</h3>
                     <p>
-                      Screen 1 takes photos. Screen 2 shows the QR code.{' '}
-                      {displays.length
-                        ? `${displays.length} detected.`
-                        : 'Display count unavailable.'}
+                      Screen 1 takes photos. Screen 2 shows live view during capture and yields to
+                      active QR timers.
                     </p>
                   </div>
+                </div>
+                <div className="displays-monitor-status" data-testid="displays-monitor-status">
+                  <div className="displays-monitor-status__top">
+                    <strong>Second monitor status</strong>
+                    <span
+                      className={`health-state health-state--${
+                        displays.length >= 2
+                          ? dualMode === 'disabled'
+                            ? 'unconfigured'
+                            : 'healthy'
+                          : dualMode === 'enabled'
+                            ? 'degraded'
+                            : 'unconfigured'
+                      }`}
+                    >
+                      {displays.length >= 2
+                        ? dualMode === 'disabled'
+                          ? '2nd monitor connected (disabled)'
+                          : '2nd monitor connected'
+                        : 'No second monitor connected'}
+                    </span>
+                  </div>
+                  {displays.length > 0 ? (
+                    <ul className="displays-monitor-status__list">
+                      {displays.map((display) => (
+                        <li key={display.id}>
+                          {display.label}
+                          {display.isPrimary ? ' · Primary' : ' · Secondary'}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="displays-monitor-status__list">
+                      Display details unavailable.
+                    </span>
+                  )}
                 </div>
                 <Field name="dual-mode">
                   <FieldLabel>Dual display mode</FieldLabel>
@@ -994,6 +1211,7 @@ export function AdminSettings({
                 </Field>
                 <div className="two-field-grid">
                   <Button
+                    disabled={busy || displays.length < 2}
                     icon={<ArrowsLeftRight aria-hidden="true" weight="bold" />}
                     loading={busy}
                     onClick={handleSwap}
@@ -1095,27 +1313,30 @@ export function AdminSettings({
                       {googlePhotosEmail ? (
                         <>
                           <Button
+                            icon={<Cloud aria-hidden="true" weight="bold" />}
+                            onClick={handleConnectGoogleOAuth}
+                            type="button"
+                            variant={!hasRefreshToken || !authValid ? 'default' : 'secondary'}
+                          >
+                            Re-authorize
+                          </Button>
+                          <Button
+                            disabled={googleActionBusy !== null}
                             icon={<Trash aria-hidden="true" weight="bold" />}
+                            loading={googleActionBusy === 'disconnect'}
                             onClick={handleDisconnectGoogle}
                             type="button"
                             variant="secondary"
                           >
                             Disconnect
                           </Button>
-                          {!hasRefreshToken ? (
-                            <Button
-                              icon={<Cloud aria-hidden="true" weight="bold" />}
-                              onClick={handleConnectGoogleOAuth}
-                              type="button"
-                            >
-                              Re-authorize
-                            </Button>
-                          ) : null}
                         </>
                       ) : null}
                       <Button
+                        disabled={googleActionBusy !== null}
                         icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
-                        onClick={fetchGoogleStatus}
+                        loading={googleActionBusy === 'check-auth'}
+                        onClick={() => void fetchGoogleStatus(true)}
                         type="button"
                         variant="secondary"
                       >
@@ -1137,10 +1358,12 @@ export function AdminSettings({
                   </Alert>
                 ) : null}
 
-                {googlePhotosEmail && !hasRefreshToken ? (
+                {googlePhotosEmail && (!hasRefreshToken || !authValid) ? (
                   <Alert variant="error" style={{ marginTop: '0.5rem' }}>
-                    Offline background sync permissions are missing. Please click{' '}
-                    <strong>Re-authorize</strong> and make sure to grant all Photos permissions.
+                    {authError
+                      ? `Google Photos authorization needs attention: ${authError} Click `
+                      : 'Google Photos authorization expired or offline sync permissions are missing. Click '}
+                    <strong>Re-authorize</strong> to restore album creation, browsing, and sync.
                   </Alert>
                 ) : null}
 
@@ -1154,7 +1377,9 @@ export function AdminSettings({
                       onChange={(e) => setNewAlbumTitle(e.target.value)}
                     />
                     <Button
+                      disabled={googleActionBusy !== null}
                       icon={<Images aria-hidden="true" weight="bold" />}
+                      loading={googleActionBusy === 'create'}
                       onClick={handleCreateAlbum}
                       type="button"
                     >
@@ -1162,28 +1387,30 @@ export function AdminSettings({
                     </Button>
                   </div>
                   <FieldDescription>
-                    Creates a dedicated shared album on Google Photos and sets it as the live sync
-                    target.
+                    Creates a dedicated album in Google Photos and sets it as this laptop&apos;s
+                    live sync target.
                   </FieldDescription>
                 </Field>
 
                 <Alert variant="info" style={{ marginTop: '0.25rem', fontSize: '0.85rem' }}>
                   <strong>Google Photos Integration Policy:</strong> Google Photos API requires the
-                  shared album to be created through the Photobooth so that captured photos can be
-                  automatically streamed into it during the event.
+                  album to be created through the Photobooth so captured photos can be automatically
+                  streamed into it during the event.
                 </Alert>
 
                 <Field name="google-album-url">
-                  <FieldLabel>Or link existing photobooth-created shared album URL / ID</FieldLabel>
+                  <FieldLabel>Or link existing photobooth-created album URL / ID</FieldLabel>
                   <div className="two-field-grid">
                     <Input
                       type="text"
-                      placeholder="https://photos.app.goo.gl/..."
+                      placeholder="https://photos.google.com/lr/album/..."
                       value={googlePhotosShareUrl}
                       onChange={(e) => setGooglePhotosShareUrl(e.target.value)}
                     />
                     <Button
+                      disabled={googleActionBusy !== null}
                       icon={<LinkSimple aria-hidden="true" weight="bold" />}
+                      loading={googleActionBusy === 'resolve'}
                       onClick={handleResolveAlbum}
                       type="button"
                       variant="secondary"
@@ -1195,7 +1422,7 @@ export function AdminSettings({
 
                 {availableAlbums.length > 0 ? (
                   <Field name="select-existing-album">
-                    <FieldLabel>Pick from your Google Photos albums</FieldLabel>
+                    <FieldLabel>Pick from your Photobooth Google Photos albums</FieldLabel>
                     <div className="album-picker">
                       {availableAlbums.map((alb) => (
                         <button
@@ -1224,18 +1451,21 @@ export function AdminSettings({
                       ))}
                     </div>
                   </Field>
-                ) : (
-                  <div style={{ marginTop: '0.25rem' }}>
-                    <Button
-                      icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
-                      onClick={handleLoadAlbums}
-                      type="button"
-                      variant="secondary"
-                    >
-                      Browse My Google Albums
-                    </Button>
-                  </div>
-                )}
+                ) : null}
+                <div style={{ marginTop: '0.25rem' }}>
+                  <Button
+                    disabled={googleActionBusy !== null}
+                    icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
+                    loading={googleActionBusy === 'browse'}
+                    onClick={handleLoadAlbums}
+                    type="button"
+                    variant="secondary"
+                  >
+                    {availableAlbums.length > 0
+                      ? 'Refresh Google Albums'
+                      : 'Browse My Google Albums'}
+                  </Button>
+                </div>
 
                 {googlePhotosAlbumTitle ? (
                   <div className="info-banner" style={{ marginTop: '0.75rem' }}>
@@ -1270,7 +1500,9 @@ export function AdminSettings({
                       </>
                     ) : null}
                     <Button
+                      disabled={googleActionBusy !== null}
                       icon={<PaperPlaneTilt aria-hidden="true" weight="bold" />}
+                      loading={googleActionBusy === 'test'}
                       onClick={handleTestGoogleUpload}
                       type="button"
                       variant="secondary"
@@ -1278,7 +1510,9 @@ export function AdminSettings({
                       Send Test Photo
                     </Button>
                     <Button
+                      disabled={googleActionBusy !== null}
                       icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
+                      loading={googleActionBusy === 'sync'}
                       onClick={handleSyncNow}
                       type="button"
                       variant="secondary"
@@ -1336,33 +1570,64 @@ export function AdminSettings({
                     <h3 id="queue-title">Upload queue</h3>
                     <p>
                       {failedJobs.length === 0
-                        ? 'No failed uploads need attention.'
-                        : `${failedJobs.length} failed ${failedJobs.length === 1 ? 'upload needs' : 'uploads need'} attention.`}
+                        ? 'No failed or local-only uploads need attention.'
+                        : `${failedJobs.length} failed ${failedJobs.length === 1 ? 'photo needs' : 'photos need'} cloud upload.`}
                     </p>
                   </div>
-                  <span className="telemetry-counter">
-                    {jobs.length} recent {jobs.length === 1 ? 'job' : 'jobs'}
-                  </span>
+                  <div className="upload-queue__actions">
+                    {failedJobs.length > 1 ? (
+                      <Button
+                        icon={<ArrowClockwise aria-hidden="true" weight="bold" />}
+                        loading={busy}
+                        onClick={() => failedJobs.forEach((job) => onRetryJob?.(job.id))}
+                        type="button"
+                        variant="secondary"
+                      >
+                        Retry all failed
+                      </Button>
+                    ) : null}
+                    <span className="telemetry-counter">{queueJobs.length} pending / failed</span>
+                  </div>
                 </div>
                 <div className="upload-list">
-                  {jobs.length === 0 ? (
+                  {queueJobs.length === 0 ? (
                     <div className="empty-queue">
                       <Cloud aria-hidden="true" weight="bold" />
                       <strong>The queue is clear</strong>
-                      <span>New completed collages will appear here while they upload.</span>
+                      <span>
+                        Locally saved or failed uploads that have not reached the cloud will appear
+                        here.
+                      </span>
                     </div>
                   ) : (
-                    jobs.map((job) => (
+                    queueJobs.map((job) => (
                       <article className="upload-job" key={job.id}>
                         <div className="upload-job__state">
-                          <Cloud aria-hidden="true" weight="bold" />
+                          {job.previewUrl ? (
+                            <RetryImage
+                              alt={
+                                job.frameName
+                                  ? `${job.frameName} photo preview`
+                                  : 'Failed upload photo preview'
+                              }
+                              className="upload-job__thumb"
+                              src={job.previewUrl}
+                            />
+                          ) : (
+                            <Cloud aria-hidden="true" weight="bold" />
+                          )}
                           <div>
-                            <strong>{jobLabel(job)}</strong>
-                            <span>Attempt {job.attemptCount}</span>
+                            <strong>{job.frameName ?? jobLabel(job)}</strong>
+                            <span>
+                              {jobLabel(job)} · Attempt {job.attemptCount}
+                            </span>
                           </div>
                         </div>
                         <div className="upload-job__timing">
-                          <span>Updated {formatTimestamp(job.updatedAt)}</span>
+                          <span>Captured {formatTimestamp(job.capturedAt ?? job.createdAt)}</span>
+                          {job.lastErrorMessage ? (
+                            <small className="upload-job__error">{job.lastErrorMessage}</small>
+                          ) : null}
                           {job.nextAttemptAt ? (
                             <small>Next try {formatTimestamp(job.nextAttemptAt)}</small>
                           ) : null}
@@ -1459,15 +1724,36 @@ export function AdminSettings({
                 </Form>
 
                 <Form className="settings-card settings-form" noValidate onSubmit={connectCloud}>
-                  <div className="settings-card__title">
-                    <WifiHigh aria-hidden="true" weight="bold" />
-                    <div>
-                      <h3>Cloud connection</h3>
-                      <p>
-                        Connect the dedicated booth account. Credentials are never displayed again.
-                      </p>
+                  <div className="settings-card__header-row">
+                    <div className="settings-card__title">
+                      <WifiHigh aria-hidden="true" weight="bold" />
+                      <div>
+                        <h3>Cloud connection</h3>
+                        <p>
+                          {cloudHealthy
+                            ? 'Cloud delivery is healthy and ready to process uploads.'
+                            : 'Connect the dedicated booth account to enable cloud QR delivery.'}
+                        </p>
+                      </div>
                     </div>
+                    {health?.cloud ? (
+                      <span className={`health-state health-state--${health.cloud.state}`}>
+                        {health.cloud.state === 'unconfigured'
+                          ? 'Not set up'
+                          : health.cloud.state.charAt(0).toUpperCase() +
+                            health.cloud.state.slice(1)}
+                      </span>
+                    ) : null}
                   </div>
+                  {cloudDegraded ? (
+                    <Alert role="alert" variant="warning">
+                      {health.cloud.code === 'cloud_auth_expired'
+                        ? 'Cloud session token expired. Re-enter the booth account credentials below to reconnect.'
+                        : health.cloud.code === 'cloud_offline'
+                          ? health.cloud.message
+                          : 'Cloud delivery is degraded. Reconnect the dedicated booth account below to resume cloud uploads.'}
+                    </Alert>
+                  ) : null}
                   <Field name="supabase-url">
                     <FieldLabel>Supabase project URL</FieldLabel>
                     <Input
@@ -1479,12 +1765,32 @@ export function AdminSettings({
                   </Field>
                   <Field name="supabase-key">
                     <FieldLabel>Supabase publishable / anon key</FieldLabel>
-                    <Input
-                      onChange={(event) => setSupabasePublishableKey(event.target.value)}
-                      placeholder="sb_publishable_... or anon key"
-                      type="text"
-                      value={supabasePublishableKey}
-                    />
+                    <div className="cloud-secret-field">
+                      <Input
+                        onChange={(event) => setSupabasePublishableKey(event.target.value)}
+                        placeholder="sb_publishable_... or anon key"
+                        type={cloudHealthy && showPublishableKey ? 'text' : 'password'}
+                        value={supabasePublishableKey}
+                      />
+                      {cloudHealthy && supabasePublishableKey ? (
+                        <Button
+                          aria-label={
+                            showPublishableKey ? 'Hide publishable key' : 'Show publishable key'
+                          }
+                          className="password-field__toggle"
+                          onClick={() => setShowPublishableKey((visible) => !visible)}
+                          size="icon"
+                          type="button"
+                          variant="ghost"
+                        >
+                          {showPublishableKey ? (
+                            <EyeSlash aria-hidden="true" size={18} weight="bold" />
+                          ) : (
+                            <Eye aria-hidden="true" size={18} weight="bold" />
+                          )}
+                        </Button>
+                      ) : null}
+                    </div>
                   </Field>
                   <Field name="booth-email">
                     <FieldLabel>Booth account email</FieldLabel>
@@ -1498,12 +1804,32 @@ export function AdminSettings({
                   </Field>
                   <Field name="booth-cloud-password">
                     <FieldLabel>Booth account password</FieldLabel>
-                    <Input
-                      autoComplete="current-password"
-                      onChange={(event) => setCloudPassword(event.target.value)}
-                      type="password"
-                      value={cloudPassword}
-                    />
+                    <div className="cloud-secret-field">
+                      <Input
+                        autoComplete="current-password"
+                        onChange={(event) => setCloudPassword(event.target.value)}
+                        type={cloudHealthy && showCloudPassword ? 'text' : 'password'}
+                        value={cloudPassword}
+                      />
+                      {cloudHealthy && cloudPassword ? (
+                        <Button
+                          aria-label={
+                            showCloudPassword ? 'Hide booth password' : 'Show booth password'
+                          }
+                          className="password-field__toggle"
+                          onClick={() => setShowCloudPassword((visible) => !visible)}
+                          size="icon"
+                          type="button"
+                          variant="ghost"
+                        >
+                          {showCloudPassword ? (
+                            <EyeSlash aria-hidden="true" size={18} weight="bold" />
+                          ) : (
+                            <Eye aria-hidden="true" size={18} weight="bold" />
+                          )}
+                        </Button>
+                      ) : null}
+                    </div>
                   </Field>
                   <Button
                     icon={<ShieldCheck aria-hidden="true" weight="bold" />}

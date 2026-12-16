@@ -13,6 +13,7 @@ import {
 } from '@grace-booth/ui';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -64,6 +65,7 @@ import { fitFrameWithin } from './frame-editor-layout';
 import { SlotTransformBox } from './SlotTransformBox';
 
 type FrameEditorProps = {
+  activeFrameId?: string | null | undefined;
   busy?: boolean | undefined;
   error?: string | null | undefined;
   frames?: FrameSummary[] | undefined;
@@ -140,6 +142,7 @@ function layerMoveStatusMessage(
 }
 
 export function FrameEditor({
+  activeFrameId = null,
   busy = false,
   error,
   frames = [],
@@ -154,15 +157,35 @@ export function FrameEditor({
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [pendingSlotReduction, setPendingSlotReduction] = useState<number | null>(null);
   const deleteOpenerRef = useRef<HTMLElement | null>(null);
+  const libraryRef = useRef<HTMLElement | null>(null);
+  const didInitialScrollRef = useRef(false);
   // Name edits are scoped to the frame they started on so switching frames never leaks a draft.
   const [nameDraft, setNameDraft] = useState<{ frameId: string; value: string } | null>(null);
   const [failedFrame, setFailedFrame] = useState<string | null>(null);
   const [layerStatus, setLayerStatus] = useState<string | null>(null);
 
   const selectedFrame = useMemo(
-    () => frames.find((frame) => frame.id === selectedId) ?? frames[0] ?? null,
-    [frames, selectedId],
+    () =>
+      frames.find((frame) => frame.id === selectedId) ??
+      (activeFrameId ? frames.find((frame) => frame.id === activeFrameId) : undefined) ??
+      frames.find((frame) => frame.active) ??
+      frames[0] ??
+      null,
+    [activeFrameId, frames, selectedId],
   );
+
+  useEffect(() => {
+    if (didInitialScrollRef.current || !selectedFrame) return;
+    const container = libraryRef.current;
+    const items = container?.querySelectorAll<HTMLElement>('[data-frame-id]');
+    const target = items
+      ? Array.from(items).find((node) => node.dataset.frameId === selectedFrame.id)
+      : undefined;
+    if (target && typeof target.scrollIntoView === 'function') {
+      didInitialScrollRef.current = true;
+      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  }, [selectedFrame]);
 
   const selectFrame = (frameId: string) => {
     setSelectedId(frameId);
@@ -409,7 +432,12 @@ export function FrameEditor({
         </p>
       ) : null}
       <div className="frame-editor__workspace frame-editor__workspace--library">
-        <aside className="frame-library" aria-label="Frame library" data-testid="frame-library">
+        <aside
+          className="frame-library"
+          aria-label="Frame library"
+          data-testid="frame-library"
+          ref={libraryRef}
+        >
           <div className="frame-library__section">
             <div className="frame-library__header">
               <h2>Frame library</h2>
@@ -419,6 +447,7 @@ export function FrameEditor({
               {frames.map((item, index) => (
                 <div
                   className={`frame-library__item${selectedFrame?.id === item.id ? ' is-selected' : ''}`}
+                  data-frame-id={item.id}
                   key={item.id}
                 >
                   <button

@@ -4,12 +4,15 @@ import { basename } from 'node:path';
 
 import {
   BOOTH_SNAPSHOT_EVENT,
+  CAMERA_CONFIG_EVENT,
   CAMERA_PREVIEW_FRAME_EVENT,
+  DISPLAYS_CHANGED_EVENT,
   FrameLayoutSchema,
   QR_STATION_EVENT,
   IpcContracts,
   hasLivePreviewCameraAdapter,
   type AdminSettings,
+  type CameraAdapterKind,
   type GooglePhotosConfig,
   type GooglePhotosStatus,
   type IpcChannel,
@@ -29,6 +32,8 @@ import { ZodError } from 'zod';
 
 import type { AdminSessionService } from '../auth/admin-sessions.js';
 import { assertOperatorBootstrapComplete } from '../auth/bootstrap-guard.js';
+import type { CloudCredentialsStore } from '../auth/cloud-credentials-store.js';
+import type { CloudSessionStore } from '../auth/cloud-session-store.js';
 import type { LanCertificateService } from '../auth/lan-certificate-service.js';
 import type { PasscodeService } from '../auth/passcode-service.js';
 import type { DynamicCameraAdapter } from '../camera/dynamic-camera-adapter.js';
@@ -57,6 +62,8 @@ export type IpcDependencies = {
   certificates: LanCertificateService;
   health: HealthService;
   delivery: DeliveryClient;
+  cloudSessions?: CloudSessionStore;
+  cloudCredentials?: CloudCredentialsStore;
   uploadQueue: UploadQueue;
   cameraFrames: RendererFrameBroker;
   recentGallery: RecentGalleryService;
@@ -70,6 +77,8 @@ export type IpcDependencies = {
 export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
   const channels: IpcChannel[] = [];
   const pendingFrames = new Map<string, string>();
+  const activePreviewSenders = new Map<number, CameraAdapterKind | undefined>();
+  const previewCleanupAttached = new Set<number>();
   const register = <C extends IpcChannel>(
     channel: C,
     handler: (event: IpcMainInvokeEvent, input: IpcRequest<C>) => unknown,
@@ -101,17 +110,27 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
   register('qr-station:finish-offline', (_event, input) =>
     dependencies.workflow.finishQrStationOffline(input.sessionId),
   );
-  register('admin:google-photos:get-status', async (event) => {
+  register('admin:google-photos:get-status', async (event, input) => {
     requireAdmin(event);
     const localSettings = dependencies.repository.getSettings();
+    const verifyAuth = Boolean(input?.verifyAuth);
     let remoteStatus: GooglePhotosStatus | null = null;
     try {
-      if (dependencies.delivery.isConfigured()) {
-        remoteStatus = dependencies.delivery.getGooglePhotosStatus
-          ? await dependencies.delivery.getGooglePhotosStatus(localSettings.googlePhotosAlbumId)
-          : null;
+      if (dependencies.delivery.isConfigured() && dependencies.delivery.getGooglePhotosStatus) {
+        remoteStatus = await dependencies.delivery.getGooglePhotosStatus(
+          localSettings.googlePhotosAlbumId,
+          { verifyAuth },
+        );
+      } else if (verifyAuth) {
+        throw new AppError(
+          'cloud_unconfigured',
+          'Connect Cloud delivery before checking Google Photos status.',
+        );
       }
     } catch (error) {
+      if (verifyAuth) {
+        throw error;
+      }
       dependencies.logger?.warn(
         { code: error instanceof DeliveryFailure ? error.code : 'unknown' },
         'google photos status unavailable; using cached local settings',
@@ -158,8 +177,12 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
         failedCount: 0,
         lastSyncedAt: null,
       },
-      hasRefreshToken: Boolean(localSettings.googlePhotosEmail),
+      hasRefreshToken: false,
       hasCredentials: true,
+      authValid: false,
+      authError: dependencies.delivery.isConfigured()
+        ? 'Cloud delivery is unreachable. Reconnect Cloud delivery and check again.'
+        : 'Cloud delivery is not configured.',
     };
   });
 
@@ -181,69 +204,55 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     requireAdmin(event);
     const title = input.title.trim();
     const current = dependencies.repository.getSettings();
-    if (dependencies.delivery.isConfigured() && dependencies.delivery.createGooglePhotosAlbum) {
-      const created = await dependencies.delivery.createGooglePhotosAlbum(title);
-      dependencies.repository.setGooglePhotosConfig({
-        connectedEmail: current.googlePhotosEmail,
-        albumId: created.albumId,
-        albumTitle: created.albumTitle,
-        albumShareUrl: created.shareUrl,
-        enabled: current.googlePhotosEnabled,
-      });
-      return created;
+    if (!dependencies.delivery.isConfigured() || !dependencies.delivery.createGooglePhotosAlbum) {
+      throw new AppError(
+        'cloud_unconfigured',
+        'Connect Cloud delivery before creating a Google Photos album.',
+      );
     }
-    const fallback = {
-      albumId: `album_${Date.now()}`,
-      albumTitle: title,
-      shareUrl: `https://photos.app.goo.gl/${encodeURIComponent(title)}`,
-    };
+    const created = await dependencies.delivery.createGooglePhotosAlbum(title);
     dependencies.repository.setGooglePhotosConfig({
       connectedEmail: current.googlePhotosEmail,
-      albumId: fallback.albumId,
-      albumTitle: fallback.albumTitle,
-      albumShareUrl: fallback.shareUrl,
-      enabled: current.googlePhotosEnabled,
+      albumId: created.albumId,
+      albumTitle: created.albumTitle,
+      albumShareUrl: created.shareUrl,
+      enabled: true,
     });
-    return fallback;
+    return created;
   });
 
   register('admin:google-photos:list-albums', async (event) => {
     requireAdmin(event);
-    if (dependencies.delivery.isConfigured() && dependencies.delivery.listGooglePhotosAlbums) {
-      return await dependencies.delivery.listGooglePhotosAlbums();
+    if (!dependencies.delivery.isConfigured() || !dependencies.delivery.listGooglePhotosAlbums) {
+      throw new AppError(
+        'cloud_unconfigured',
+        'Connect Cloud delivery before browsing Google Photos albums.',
+      );
     }
-    return [];
+    return await dependencies.delivery.listGooglePhotosAlbums();
   });
 
   register('admin:google-photos:sync-now', async (event) => {
     requireAdmin(event);
-    if (dependencies.delivery.isConfigured() && dependencies.delivery.syncGooglePhotosNow) {
-      return await dependencies.delivery.syncGooglePhotosNow();
+    if (!dependencies.delivery.isConfigured() || !dependencies.delivery.syncGooglePhotosNow) {
+      throw new AppError(
+        'cloud_unconfigured',
+        'Connect Cloud delivery before syncing Google Photos.',
+      );
     }
-    return { processed: 0, succeeded: 0, failed: 0 };
+    return await dependencies.delivery.syncGooglePhotosNow();
   });
 
   register('admin:google-photos:resolve-album', async (event, input) => {
     requireAdmin(event);
     const shareUrl = input.shareUrl.trim();
-    try {
-      if (dependencies.delivery.isConfigured()) {
-        if (dependencies.delivery.resolveGooglePhotosAlbum)
-          return await dependencies.delivery.resolveGooglePhotosAlbum(shareUrl);
-      }
-    } catch {
-      // fallback
+    if (!dependencies.delivery.isConfigured() || !dependencies.delivery.resolveGooglePhotosAlbum) {
+      throw new AppError(
+        'cloud_unconfigured',
+        'Connect Cloud delivery before resolving a Google Photos album.',
+      );
     }
-    const albumTitle =
-      shareUrl.includes('photos.app.goo.gl') || shareUrl.includes('photos.google.com')
-        ? 'Google Photos Shared Album'
-        : shareUrl;
-    const albumId = shareUrl.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'album_id';
-    return {
-      albumId,
-      albumTitle,
-      shareUrl,
-    };
+    return await dependencies.delivery.resolveGooglePhotosAlbum(shareUrl);
   });
 
   register('admin:google-photos:test-upload', async (event) => {
@@ -257,26 +266,28 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
           'Select or create a Google Photos album on this laptop before running a test upload.',
       };
     }
+    if (!dependencies.delivery.isConfigured() || !dependencies.delivery.testGooglePhotosUpload) {
+      return {
+        success: false,
+        message: 'Connect Cloud delivery before running a Google Photos test upload.',
+      };
+    }
     try {
-      if (dependencies.delivery.isConfigured()) {
-        if (dependencies.delivery.testGooglePhotosUpload)
-          return await dependencies.delivery.testGooglePhotosUpload(
-            albumId,
-            localSettings.googlePhotosAlbumTitle,
-          );
-      }
+      return await dependencies.delivery.testGooglePhotosUpload(
+        albumId,
+        localSettings.googlePhotosAlbumTitle,
+      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to reach Google Photos';
+      const msg = err instanceof Error ? err.message : 'Failed to reach Google Photos.';
       return { success: false, message: msg };
     }
-    return {
-      success: true,
-      message: 'Google Photos album connectivity verified successfully.',
-    };
   });
 
   register('admin:google-photos:disconnect', async (event) => {
     requireAdmin(event);
+    if (dependencies.delivery.isConfigured() && dependencies.delivery.disconnectGooglePhotos) {
+      await dependencies.delivery.disconnectGooglePhotos();
+    }
     dependencies.repository.setGooglePhotosConfig({
       connectedEmail: null,
       albumId: null,
@@ -284,14 +295,6 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
       albumShareUrl: null,
       enabled: false,
     });
-    try {
-      if (dependencies.delivery.isConfigured()) {
-        if (dependencies.delivery.disconnectGooglePhotos)
-          await dependencies.delivery.disconnectGooglePhotos();
-      }
-    } catch {
-      // ignore
-    }
     return {};
   });
 
@@ -369,7 +372,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
       input.zoomPercent,
     );
     dependencies.workflow.setCameraPreviewEnabled(hasLivePreviewCameraAdapter(input.adapter));
-    return {
+    const cameraConfig = {
       adapter: input.adapter,
       deviceId: input.deviceId ?? null,
       resolution: input.resolution,
@@ -377,13 +380,37 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
       alwaysActive: input.alwaysActive,
       status,
     };
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send(CAMERA_CONFIG_EVENT, cameraConfig);
+    }
+    return cameraConfig;
   });
   register('booth:submit-camera-frame', (_event, input) => {
     dependencies.cameraFrames.submitFrame(input.captureId, Buffer.from(input.jpegBase64, 'base64'));
     return {};
   });
-  register('booth:set-camera-preview', async (_event, input) => {
-    await dependencies.camera.setLivePreviewActive(input.active, input.adapter);
+  register('booth:set-camera-preview', async (event, input) => {
+    const senderId = event.sender.id;
+    if (input.active) {
+      activePreviewSenders.set(senderId, input.adapter);
+      if (!previewCleanupAttached.has(senderId)) {
+        previewCleanupAttached.add(senderId);
+        event.sender.once('destroyed', () => {
+          previewCleanupAttached.delete(senderId);
+          const adapter = activePreviewSenders.get(senderId);
+          activePreviewSenders.delete(senderId);
+          if (activePreviewSenders.size === 0) {
+            void dependencies.camera.setLivePreviewActive(false, adapter).catch(() => undefined);
+          }
+        });
+      }
+      await dependencies.camera.setLivePreviewActive(true, input.adapter);
+    } else {
+      activePreviewSenders.delete(senderId);
+      if (activePreviewSenders.size === 0) {
+        await dependencies.camera.setLivePreviewActive(false, input.adapter);
+      }
+    }
     return {};
   });
 
@@ -418,11 +445,11 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     dependencies.adminSessions.clear();
     return {};
   });
-  register('admin:get-settings', (event) => {
+  register('admin:get-settings', async (event) => {
     requireAdmin(event);
-    return adminSettings(dependencies.repository, dependencies.frameService);
+    return await adminSettings(dependencies);
   });
-  register('admin:save-settings', (event, input) => {
+  register('admin:save-settings', async (event, input) => {
     requireAdmin(event);
     if (input.lanEnabled) {
       assertPrivateIpv4(input.lanBindHost);
@@ -435,13 +462,13 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     }
     dependencies.repository.updateSettings(input);
     dependencies.onNetworkSettingsChanged();
-    return adminSettings(dependencies.repository, dependencies.frameService);
+    return await adminSettings(dependencies);
   });
-  register('admin:save-capture-settings', (event, input) => {
+  register('admin:save-capture-settings', async (event, input) => {
     requireAdmin(event);
     dependencies.repository.setCaptureSettings(input);
     dependencies.workflow.refreshIdleSnapshot();
-    return adminSettings(dependencies.repository, dependencies.frameService);
+    return await adminSettings(dependencies);
   });
   register('admin:list-frames', (event) => {
     requireAdmin(event);
@@ -561,7 +588,9 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     if (cursor !== null && (!Number.isSafeInteger(cursor) || cursor < 0)) {
       throw new AppError('invalid_cursor', 'The upload-queue cursor is invalid.');
     }
-    const items = dependencies.repository.listUploadJobs(input.limit, cursor).map(uploadSummary);
+    const items = dependencies.repository
+      .listUploadJobs(input.limit, cursor)
+      .map((job) => uploadSummary(job, dependencies.repository));
     return {
       items,
       nextCursor: items.length === input.limit ? String(items.at(-1)?.updatedAt) : null,
@@ -571,7 +600,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
     requireAdmin(event);
     const job = dependencies.repository.retryUpload(input.uploadJobId);
     dependencies.uploadQueue.wake();
-    return uploadSummary(job);
+    return uploadSummary(job, dependencies.repository);
   });
   register('admin:get-health', async (event) => {
     requireAdmin(event);
@@ -588,13 +617,19 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
         url: input.supabaseUrl,
         publishableKey: input.supabasePublishableKey,
       });
-      dependencies.repository.setCloudSettings(
-        input.supabaseUrl,
-        input.supabasePublishableKey,
-        Date.now(),
-      );
+      dependencies.repository.setCloudSettings(input.supabaseUrl, null, Date.now());
     }
     await dependencies.delivery.connect(input.email, input.password);
+    const activeOptions = dependencies.delivery.getConfiguredOptions?.() ?? {
+      url: input.supabaseUrl ?? null,
+      publishableKey: input.supabasePublishableKey ?? null,
+    };
+    dependencies.cloudCredentials?.save({
+      email: input.email.trim(),
+      password: input.password,
+      supabaseUrl: input.supabaseUrl ?? activeOptions.url ?? null,
+      supabasePublishableKey: input.supabasePublishableKey ?? activeOptions.publishableKey ?? null,
+    });
     dependencies.uploadQueue.resumeAuthenticationPaused();
     return { message: 'The dedicated booth cloud account is connected.' };
   });
@@ -614,22 +649,45 @@ export function registerIpcHandlers(dependencies: IpcDependencies): () => void {
       if (!window.isDestroyed()) window.webContents.send(CAMERA_PREVIEW_FRAME_EVENT, frame);
     }
   });
+  const unsubscribeDisplays =
+    dependencies.displayManager?.onChange((displays) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(DISPLAYS_CHANGED_EVENT, displays);
+      }
+    }) ?? (() => undefined);
   const unsubscribePrint = registerPrintHandlers(register, requireAdmin, dependencies.print);
   return () => {
     pendingFrames.clear();
+    activePreviewSenders.clear();
+    previewCleanupAttached.clear();
     unsubscribeSnapshot();
     unsubscribeQr();
     unsubscribePreviewFrames();
+    unsubscribeDisplays();
     unsubscribePrint();
     for (const channel of channels) ipcMain.removeHandler(channel);
   };
 }
 
-function adminSettings(repository: LocalRepository, frames: FrameService): AdminSettings {
-  const settings = repository.getSettings();
-  const library = frames.getFrameSummaries();
+async function adminSettings(dependencies: IpcDependencies): Promise<AdminSettings> {
+  const settings = dependencies.repository.getSettings();
+  const library = dependencies.frameService.getFrameSummaries();
   const activeFrame =
     library.find((frame) => frame.id === settings.activeFrameId) ?? library[0] ?? null;
+  const cloudHealth = await dependencies.delivery
+    .health()
+    .catch(() => ({ healthy: false, code: 'cloud_health_failed', message: '' }));
+  const sealedCredentials = cloudHealth.healthy
+    ? (dependencies.cloudCredentials?.load() ?? null)
+    : null;
+  const cloudSession = cloudHealth.healthy ? (dependencies.cloudSessions?.load() ?? null) : null;
+  const activeCloudOptions = cloudHealth.healthy
+    ? (dependencies.delivery.getConfiguredOptions?.() ?? {
+        url: settings.supabaseUrl,
+        publishableKey: settings.supabasePublishableKey,
+      })
+    : { url: null, publishableKey: null };
+
   return {
     googleFormsUrl: settings.googleFormsUrl,
     recruitmentButtonText: settings.recruitmentButtonText,
@@ -648,8 +706,19 @@ function adminSettings(repository: LocalRepository, frames: FrameService): Admin
     cameraDeviceId: settings.cameraDeviceId,
     cameraResolution: settings.cameraResolution,
     webcamAlwaysActive: settings.webcamAlwaysActive,
-    supabaseUrl: settings.supabaseUrl,
-    supabasePublishableKey: settings.supabasePublishableKey,
+    supabaseUrl: cloudHealth.healthy
+      ? (sealedCredentials?.supabaseUrl ?? settings.supabaseUrl ?? activeCloudOptions.url ?? null)
+      : null,
+    supabasePublishableKey: cloudHealth.healthy
+      ? (sealedCredentials?.supabasePublishableKey ??
+        settings.supabasePublishableKey ??
+        activeCloudOptions.publishableKey ??
+        null)
+      : null,
+    boothAccountEmail: cloudHealth.healthy
+      ? (sealedCredentials?.email ?? cloudSession?.email ?? null)
+      : null,
+    boothAccountPassword: cloudHealth.healthy ? (sealedCredentials?.password ?? null) : null,
     dualDisplay: {
       mode: settings.dualDisplayMode,
       swapDisplays: settings.swapDisplays,
@@ -670,7 +739,11 @@ function adminSettings(repository: LocalRepository, frames: FrameService): Admin
   };
 }
 
-function uploadSummary(job: StoredUploadJob): UploadJobSummary {
+function uploadSummary(job: StoredUploadJob, repository: LocalRepository): UploadJobSummary {
+  const session = repository.getSession(job.sessionId);
+  const collageAsset = session?.collageAssetId ? repository.getAsset(session.collageAssetId) : null;
+  const activeCollage = collageAsset?.cleanupState === 'active' ? collageAsset : null;
+  const frame = session?.selectedFrameId ? repository.getFrame(session.selectedFrameId) : null;
   return {
     id: job.id,
     sessionId: job.sessionId,
@@ -680,6 +753,9 @@ function uploadSummary(job: StoredUploadJob): UploadJobSummary {
     nextAttemptAt: job.nextAttemptAt,
     lastErrorCode: job.lastErrorCode,
     lastErrorMessage: job.lastErrorMessage,
+    previewUrl: activeCollage ? `grace-booth-media://thumb/${activeCollage.id}` : null,
+    capturedAt: session?.createdAt ?? job.createdAt,
+    frameName: frame?.name ?? null,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
   };

@@ -6,8 +6,10 @@ import {
   Cloud,
   CloudArrowUp,
   Database,
+  Desktop,
   FileLock,
   FrameCorners,
+  Images,
   Info,
   Printer,
   VideoCamera,
@@ -25,7 +27,7 @@ type OverviewProps = {
   error: boolean;
   openCamera: (() => void) | undefined;
   openFrame: (() => void) | undefined;
-  navigate: (id: 'printer' | 'capture' | 'security' | 'queue') => void;
+  navigate: (id: 'printer' | 'capture' | 'security' | 'queue' | 'google' | 'displays') => void;
 };
 
 function Row({
@@ -65,7 +67,7 @@ function Row({
   );
 }
 
-function State({ state, label }: { state: string; label?: string }) {
+function State({ state, label }: { state: string; label?: string | undefined }) {
   const text = state === 'unconfigured' ? 'Not set up' : state.replaceAll('_', ' ');
   return (
     <span className={`health-state health-state--${state}`}>
@@ -105,6 +107,16 @@ export function SettingsOverview({
   if (printerIssue) issues.push('Open Printer to review the device and print jobs.');
   if (health && health.cloud.state !== 'healthy')
     issues.push('Check the cloud connection in Security & Cloud.');
+  if (
+    health?.googlePhotos &&
+    (health.googlePhotos.state === 'degraded' || health.googlePhotos.state === 'unavailable')
+  )
+    issues.push('Check Google Photos authorization and album sync.');
+  if (
+    health?.displays &&
+    (health.displays.state === 'degraded' || health.displays.state === 'unavailable')
+  )
+    issues.push('Check Displays settings for the second monitor.');
   if (health && health.database.state !== 'healthy')
     issues.push('Review the database check under Diagnostics.');
   if (health && health.encryption.state !== 'healthy')
@@ -193,6 +205,39 @@ export function SettingsOverview({
             onClick={() => navigate('security')}
             detail={health?.cloud.message}
             value={state(health?.cloud)}
+          />
+          <Row
+            icon={<Images />}
+            label="Google Photos"
+            onClick={() => navigate('google')}
+            action="Go to Google Photos settings"
+            detail={health?.googlePhotos?.message}
+            value={state(health?.googlePhotos)}
+          />
+          <Row
+            icon={<Desktop />}
+            label="Displays"
+            onClick={() => navigate('displays')}
+            action="Go to display settings"
+            detail={health?.displays?.message}
+            value={
+              health?.displays ? (
+                <State
+                  state={health.displays.state}
+                  label={
+                    health.displays.state === 'healthy'
+                      ? '2nd monitor'
+                      : health.displays.code === 'single_display'
+                        ? 'Single screen'
+                        : health.displays.code === 'dual_display_disabled'
+                          ? 'Single mode'
+                          : undefined
+                  }
+                />
+              ) : (
+                state(health?.displays)
+              )
+            }
           />
           <Row
             icon={<CloudArrowUp />}

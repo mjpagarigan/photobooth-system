@@ -67,6 +67,8 @@ const SETTINGS: AdminSettings = {
   webcamAlwaysActive: false,
   supabaseUrl: null,
   supabasePublishableKey: null,
+  boothAccountEmail: null,
+  boothAccountPassword: null,
   dualDisplay: {
     mode: 'auto',
     swapDisplays: false,
@@ -1633,6 +1635,9 @@ describe('countdown calculation and per-shot review flow', () => {
       nextAttemptAt: null,
       lastErrorCode: null,
       lastErrorMessage: null,
+      previewUrl: null,
+      capturedAt: null,
+      frameName: null,
       createdAt: 1_700_000_000_000,
       updatedAt: 1_700_000_000_000,
     }));
@@ -1645,6 +1650,9 @@ describe('countdown calculation and per-shot review flow', () => {
       nextAttemptAt: null,
       lastErrorCode: 'upload_failed',
       lastErrorMessage: 'Upload failed.',
+      previewUrl: null,
+      capturedAt: null,
+      frameName: null,
       createdAt: 1_700_000_000_000,
       updatedAt: 1_700_000_000_000,
     };
@@ -1895,5 +1903,35 @@ describe('countdown calculation and per-shot review flow', () => {
     expect(screen.getByTestId('capture-active-frame')).toHaveTextContent(
       'No active frame configured',
     );
+  });
+
+  it('opens Frame Editor on the active frame when clicking Active frame in Overview', async () => {
+    const harness = createBridge();
+    harness.getAuthStatusMock.mockResolvedValue(
+      ok({ configured: true, authenticated: true, expiresAt: Date.now() + 60_000 }),
+    );
+    harness.bridge.admin.getSettings = vi.fn().mockResolvedValue(
+      ok({
+        ...SETTINGS,
+        activeFrame: FRAME_2,
+        frames: [FRAME, FRAME_2],
+      }),
+    );
+    window.graceBooth = harness.bridge;
+    const user = userEvent.setup();
+
+    render(<App />);
+    await screen.findByTestId('attract-screen');
+
+    await user.click(screen.getByRole('button', { name: 'Admin' }));
+    await screen.findByTestId('frame-editor');
+
+    await user.click(screen.getByRole('button', { name: /settings & health/i }));
+    await screen.findByTestId('admin-settings');
+
+    await user.click(screen.getByRole('button', { name: /active frame/i }));
+    await screen.findByTestId('frame-editor');
+
+    expect(screen.getByTestId('frame-item-2')).toHaveAttribute('aria-pressed', 'true');
   });
 });

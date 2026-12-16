@@ -270,6 +270,8 @@ export const GooglePhotosStatusSchema = z
     stats: GoogleSyncStatsSchema,
     hasRefreshToken: z.boolean().default(false),
     hasCredentials: z.boolean().default(true),
+    authValid: z.boolean().optional(),
+    authError: z.string().max(500).nullable().optional(),
     authUrl: z.string().nullable().optional(),
   })
   .strict();
@@ -290,6 +292,8 @@ export const AdminSettingsSchema = z
     webcamAlwaysActive: z.boolean().default(false),
     supabaseUrl: z.url().max(500).nullable().default(null),
     supabasePublishableKey: z.string().max(1_000).nullable().default(null),
+    boothAccountEmail: z.string().max(320).nullable().default(null),
+    boothAccountPassword: z.string().max(500).nullable().default(null),
     dualDisplay: DualDisplaySettingsSchema.optional().default({
       mode: 'auto',
       swapDisplays: false,
@@ -426,6 +430,9 @@ export const UploadJobSummarySchema = z
     nextAttemptAt: UtcMillisSchema.nullable(),
     lastErrorCode: z.string().max(80).nullable(),
     lastErrorMessage: z.string().max(300).nullable(),
+    previewUrl: z.string().min(1).nullable().default(null),
+    capturedAt: UtcMillisSchema.nullable().default(null),
+    frameName: z.string().max(120).nullable().default(null),
     createdAt: UtcMillisSchema,
     updatedAt: UtcMillisSchema,
   })
@@ -448,6 +455,8 @@ export const AdminHealthSchema = z
     database: ServiceHealthSchema,
     encryption: ServiceHealthSchema,
     printer: ServiceHealthSchema.optional(),
+    googlePhotos: ServiceHealthSchema.optional(),
+    displays: ServiceHealthSchema.optional(),
   })
   .strict();
 export type AdminHealth = z.infer<typeof AdminHealthSchema>;
