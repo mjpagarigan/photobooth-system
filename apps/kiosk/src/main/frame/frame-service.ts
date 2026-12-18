@@ -28,6 +28,8 @@ export function createStarterSlots(count: number, width: number, height: number)
       y: inset + Math.floor(index / columns) * (slotHeight + gutter),
       width: slotWidth,
       height: slotHeight,
+      rotation: 0,
+      layerPlacement: 'behind-frame',
       cropMode: 'crop-to-fill',
     })),
   );
@@ -40,11 +42,7 @@ export class FrameService {
     private readonly imageProcessor: ImageProcessor,
   ) {}
 
-  async importFrame(
-    name: string,
-    bytes: Uint8Array,
-    slots?: FrameLayout,
-  ): Promise<StoredFrame> {
+  async importFrame(name: string, bytes: Uint8Array, slots?: FrameLayout): Promise<StoredFrame> {
     const explicitSlots = slots === undefined ? null : FrameLayoutSchema.parse(slots);
     const normalized = await this.imageProcessor.normalizeFramePng(bytes);
     const validatedSlots =
@@ -152,9 +150,9 @@ export class FrameService {
 
   toSummary(frame: StoredFrame): FrameSummary {
     const slots =
-      new Set(frame.slots.map((slot) => slot.zIndex)).size > 1
-        ? frame.slots
-        : frame.slots.map((slot) => ({ ...slot, zIndex: slot.slotIndex - 1 }));
+      frame.slots.length > 1 && new Set(frame.slots.map((slot) => slot.zIndex)).size <= 1
+        ? frame.slots.map((slot) => ({ ...slot, zIndex: slot.slotIndex - 1 }))
+        : frame.slots;
     return {
       id: frame.id,
       name: frame.name,

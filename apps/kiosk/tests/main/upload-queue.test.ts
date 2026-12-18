@@ -135,7 +135,7 @@ describe('persistent upload queue', () => {
     expect(retried.attemptCount).toBe(failed.attemptCount);
   });
 
-  it('pauses missing booth authentication without consuming the attempt budget', async () => {
+  it('marks missing booth authentication as failed and resumes automatically when cloud reconnects', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(3_000_000);
     store = createTestStore();
@@ -146,9 +146,13 @@ describe('persistent upload queue', () => {
     queue.start();
 
     await vi.advanceTimersByTimeAsync(0);
-    const paused = store.repository.requireUploadJob(job.id);
-    expect(paused).toMatchObject({ state: 'queued', attemptCount: 0, lifetimeFailureCount: 0 });
-    expect(paused.nextAttemptAt).toBe(3_030_000);
+    const failed = store.repository.requireUploadJob(job.id);
+    expect(failed).toMatchObject({
+      state: 'failed',
+      attemptCount: 0,
+      lastErrorCode: 'cloud_auth_required',
+    });
+    expect(failed.nextAttemptAt).toBeNull();
 
     delivery.authenticated = true;
     queue.resumeAuthenticationPaused();
@@ -156,34 +160,86 @@ describe('persistent upload queue', () => {
     expect(store.repository.requireUploadJob(job.id)).toMatchObject({
       state: 'succeeded',
       attemptCount: 1,
-      lifetimeFailureCount: 0,
     });
   });
 
-  it('immediately completes locally when delivery client is unconfigured', async () => {
+  it('delivers locally when unconfigured while keeping upload job failed for cloud retry', async () => {
     store = createTestStore();
     const job = createQueuedSession(store, Date.now());
     const delivery = new UnconfiguredDelivery();
     queue = new UploadQueue(store.repository, store.vault, store.secrets, delivery);
     expect(await queue.processOneNow()).toBe(true);
-    const completed = store.repository.requireUploadJob(job.id);
-    expect(completed.state).toBe('succeeded');
+    const localOnly = store.repository.requireUploadJob(job.id);
+    expect(localOnly.state).toBe('failed');
+    expect(localOnly.lastErrorCode).toBe('cloud_unconfigured');
     const session = store.repository.requireSession(job.sessionId);
     expect(session.state).toBe('ready');
+    expect(session.cloudPhotoSessionId).toBeNull();
     expect(session.publicSecretRef).not.toBeNull();
   });
 
-  it('allows completing offline on demand when completeOffline is called', async () => {
+  it('keeps offline-finished uploads failed and lets post-session cloud retries upgrade them to succeeded', async () => {
     store = createTestStore();
     const job = createQueuedSession(store, Date.now());
     const delivery = new AuthPausedDelivery(0);
     delivery.authenticated = false;
     queue = new UploadQueue(store.repository, store.vault, store.secrets, delivery);
     await queue.completeOffline(job.sessionId);
-    const completed = store.repository.requireUploadJob(job.id);
-    expect(completed.state).toBe('succeeded');
+    const localOnly = store.repository.requireUploadJob(job.id);
+    expect(localOnly.state).toBe('failed');
+    expect(localOnly.lastErrorCode).toBe('saved_locally_offline');
     const session = store.repository.requireSession(job.sessionId);
     expect(session.state).toBe('ready');
+    expect(session.cloudPhotoSessionId).toBeNull();
+
+    // Guest finishes session (ready -> final -> attract) before operator retries cloud upload later
+    store.repository.transitionSession(session.id, ['ready'], 'final');
+    store.repository.transitionSession(session.id, ['final'], 'attract');
+
+    delivery.authenticated = true;
+    store.repository.retryUpload(job.id);
+    expect(await queue.processOneNow()).toBe(true);
+    expect(store.repository.requireUploadJob(job.id)).toMatchObject({
+      state: 'succeeded',
+      lastErrorCode: null,
+    });
+    const upgraded = store.repository.requireSession(job.sessionId);
+    expect(upgraded.state).toBe('attract');
+    expect(upgraded.cloudPhotoSessionId).not.toBeNull();
+    expect(upgraded.cloudPhotoSessionId).not.toBe(session.id);
+  });
+
+  it('reconciles legacy local-only succeeded uploads back to failed on startup', () => {
+    store = createTestStore();
+    const job = createQueuedSession(store, Date.now());
+    const delivery = new UnconfiguredDelivery();
+    queue = new UploadQueue(store.repository, store.vault, store.secrets, delivery);
+    const secretRef = store.secrets.writeNamedJson(`public-delivery-${job.sessionId}`, {
+      version: 1,
+      photoSessionId: job.sessionId,
+      publicToken: Buffer.alloc(32, 0x33).toString('base64url'),
+      ready: {
+        status: 'ready',
+        readyAt: new Date(1_000).toISOString(),
+        expiresAt: new Date(2_000).toISOString(),
+        publicPageOrigin: 'http://192.168.1.50:4310',
+        publicPath: '/photo',
+      },
+    });
+    store.repository.transitionSession(job.sessionId, ['pending_upload'], 'uploading');
+    store.repository.markUploadReady(job.id, {
+      cloudPhotoSessionId: job.sessionId,
+      publicSecretRef: secretRef,
+      readyAt: 1_000,
+      expiresAt: 2_000,
+    });
+
+    expect(queue.reconcileLocalOnlyUploads()).toBe(1);
+    expect(store.repository.requireUploadJob(job.id)).toMatchObject({
+      state: 'failed',
+      lastErrorCode: 'saved_locally_offline',
+    });
+    expect(store.repository.requireSession(job.sessionId).cloudPhotoSessionId).toBeNull();
   });
 
   it('sends the session-snapshotted googlePhotosAlbumId even after settings change and sends null when disabled', async () => {

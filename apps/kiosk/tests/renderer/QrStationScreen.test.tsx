@@ -622,4 +622,122 @@ describe('QrStationScreen', () => {
       screen.getByText('Local Wi-Fi · Connect your phone to the booth Wi-Fi, then scan'),
     ).toBeVisible();
   });
+
+  it('shows read-only Live View during capture only when no QR or error occupies Screen 2, then switches when QR ends', async () => {
+    let emitStationState!: (state: QrStationState) => void;
+    let emitBoothSnapshot!: (snapshot: import('@grace-booth/shared').BoothSnapshot) => void;
+    const setCameraPreview = vi.fn().mockResolvedValue({ ok: true, data: undefined });
+    const onCameraPreviewFrame = vi.fn().mockReturnValue(vi.fn());
+
+    const activeQrState: QrStationState = {
+      status: 'active',
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      collageUrl: 'grace-booth-media://asset/collage-1',
+      qrImageUrl: 'data:image/png;base64,mockqr',
+      expiresAt: Date.now() + 45_000,
+      durationSeconds: 45,
+      message: null,
+      canRetryUpload: false,
+      canFinishOffline: false,
+    };
+
+    const countdownSnapshot: import('@grace-booth/shared').BoothSnapshot = {
+      screen: 'countdown',
+      state: 'countdown',
+      sessionId: '22222222-2222-4222-8222-222222222222',
+      shotNumber: 1,
+      captureCount: 0,
+      requiredShotCount: 3,
+      countdownEndsAt: Date.now() + 5_000,
+      cameraPreviewEnabled: true,
+      controls: {
+        canStart: false,
+        canAcceptShot: false,
+        canRetakeShot: false,
+        canRetakeAll: false,
+        canAcceptPhotos: false,
+        canRetryUpload: false,
+        canFinishOffline: false,
+        canFinish: false,
+      },
+      media: { captureUrls: [], collageUrl: null, qrImageUrl: null },
+      message: null,
+      errorCode: null,
+      printStatus: null,
+    };
+
+    mockBridge.qrStation.getState.mockResolvedValue({ ok: true, data: activeQrState });
+    mockBridge.qrStation.subscribe.mockImplementation((listener) => {
+      emitStationState = listener;
+      return vi.fn();
+    });
+    const fullBridge = {
+      ...mockBridge,
+      booth: {
+        getSnapshot: vi.fn().mockResolvedValue({ ok: true, data: countdownSnapshot }),
+        subscribe: vi
+          .fn()
+          .mockImplementation(
+            (listener: (snapshot: import('@grace-booth/shared').BoothSnapshot) => void) => {
+              emitBoothSnapshot = listener;
+              return vi.fn();
+            },
+          ),
+        getCameras: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            adapter: 'nikon',
+            deviceId: null,
+            resolution: '1080p',
+            webcamAlwaysActive: false,
+            zoomPercent: 100,
+          },
+        }),
+        onCameraConfigChange: vi.fn().mockReturnValue(vi.fn()),
+        setCameraPreview,
+        onCameraPreviewFrame,
+      },
+    };
+    window.graceBooth = fullBridge as unknown as GraceBoothBridge;
+
+    render(<QrStationScreen />);
+
+    // While QR is occupying Screen 2, Live View MUST stay hidden
+    await screen.findByTestId('qr-station-active');
+    expect(screen.queryByTestId('qr-station-live-view')).not.toBeInTheDocument();
+
+    // When QR timer ends / Done clears Screen 2 to idle, immediately switch to Live View
+    act(() => {
+      emitStationState(IDLE_STATE);
+    });
+    await screen.findByTestId('qr-station-live-view');
+    expect(screen.queryByTestId('qr-station-active')).not.toBeInTheDocument();
+    // Passive Nikon preview must never call setCameraPreview(false, 'nikon')
+    expect(setCameraPreview).not.toHaveBeenCalled();
+
+    // Shot review renders read-only without accept/retake buttons
+    act(() => {
+      emitBoothSnapshot({
+        ...countdownSnapshot,
+        screen: 'shot_review',
+        shotNumber: 1,
+        captureCount: 1,
+        media: {
+          captureUrls: ['grace-booth-media://asset/shot-1'],
+          collageUrl: null,
+          qrImageUrl: null,
+        },
+      });
+    });
+    await screen.findByTestId('qr-station-live-view');
+    expect(screen.queryByRole('button', { name: /retake/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /keep/i })).not.toBeInTheDocument();
+
+    // When capture returns to attract, Screen 2 returns to idle
+    act(() => {
+      emitBoothSnapshot({ ...countdownSnapshot, screen: 'attract', state: null, sessionId: null });
+    });
+    await screen.findByTestId('qr-station-idle');
+    expect(setCameraPreview).not.toHaveBeenCalled();
+  });
 });

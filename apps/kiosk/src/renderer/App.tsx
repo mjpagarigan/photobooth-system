@@ -399,7 +399,7 @@ export function App() {
 
   useEffect(() => {
     const focusTarget = window.setTimeout(() => {
-      document.querySelector<HTMLElement>('[data-screen-heading]')?.focus();
+      document.querySelector<HTMLElement>('[data-screen-heading]')?.focus({ preventScroll: true });
     }, 0);
     return () => window.clearTimeout(focusTarget);
   }, [adminOpen, adminView, snapshot.screen, snapshot.state]);
@@ -1447,6 +1447,7 @@ export function App() {
             >
               {adminView === 'frame' ? (
                 <FrameEditor
+                  activeFrameId={adminSettings.activeFrame?.id ?? null}
                   busy={adminBusy}
                   error={adminError}
                   frames={
@@ -1502,7 +1503,7 @@ export function App() {
               ) : (
                 <AdminSettings
                   printerHealth={printerHealth}
-                  key={`${adminSettings.activeFrame?.id ?? 'no-frame'}:${adminSettings.revision}`}
+                  key="admin-settings"
                   section={settingsSection}
                   navigate={openSection}
                   busy={adminBusy}

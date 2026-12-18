@@ -379,7 +379,142 @@ describe('deterministic Sharp collage pipeline', () => {
       expect(raw[offset + 1]).toBeGreaterThan(100);
       expect(raw[offset + 2]).toBeGreaterThan(180);
     }
-  });
+  }, 30_000);
+
+  it('composites above-frame slots over opaque frame artwork and keeps behind-frame slots under it', async () => {
+    const halfOpaqueFrame = await sharp(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect x="150" y="0" width="150" height="300" fill="#1428dc"/></svg>',
+      ),
+    )
+      .png()
+      .toBuffer();
+    const redCapture = await sharp({
+      create: { width: 300, height: 300, channels: 3, background: { r: 235, g: 30, b: 30 } },
+    })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+    const greenCapture = await sharp({
+      create: { width: 300, height: 300, channels: 3, background: { r: 30, g: 215, b: 60 } },
+    })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+
+    const slots = FrameLayoutSchema.parse([
+      {
+        slotIndex: 1,
+        zIndex: 0,
+        name: 'Behind slot',
+        x: 0.4,
+        y: 0.1,
+        width: 0.4,
+        height: 0.3,
+        rotation: 0,
+        layerPlacement: 'behind-frame',
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        zIndex: 1,
+        name: 'Above slot',
+        x: 0.4,
+        y: 0.55,
+        width: 0.4,
+        height: 0.3,
+        rotation: 0,
+        layerPlacement: 'above-frame',
+        cropMode: 'crop-to-fill',
+      },
+    ]);
+
+    const result = await new ImagePipeline(new CenterCropStrategy()).process({
+      captures: [redCapture, greenCapture],
+      framePng: halfOpaqueFrame,
+      slots,
+    });
+
+    const behindTransparent = await pixelAt(result.bytes, 135, 75);
+    expect(behindTransparent.r).toBeGreaterThan(200);
+    expect(behindTransparent.b).toBeLessThan(60);
+
+    const behindOpaque = await pixelAt(result.bytes, 190, 75);
+    expect(behindOpaque.b).toBeGreaterThan(180);
+    expect(behindOpaque.r).toBeLessThan(60);
+
+    const aboveOpaque = await pixelAt(result.bytes, 190, 210);
+    expect(aboveOpaque.g).toBeGreaterThan(180);
+    expect(aboveOpaque.b).toBeLessThan(90);
+  }, 20_000);
+
+  it('composites rotated slots at their rotated corners and clips corner slots cleanly', async () => {
+    const frame = await transparentPng(400, 400);
+    const redCapture = await sharp({
+      create: { width: 400, height: 200, channels: 3, background: { r: 230, g: 30, b: 30 } },
+    })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+    const blueCapture = await sharp({
+      create: { width: 200, height: 200, channels: 3, background: { r: 30, g: 80, b: 230 } },
+    })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+
+    const slots = FrameLayoutSchema.parse([
+      {
+        slotIndex: 1,
+        zIndex: 0,
+        name: 'Rotated center',
+        x: 0.25,
+        y: 0.4,
+        width: 0.5,
+        height: 0.2,
+        rotation: 30,
+        layerPlacement: 'behind-frame',
+        cropMode: 'crop-to-fill',
+      },
+      {
+        slotIndex: 2,
+        zIndex: 1,
+        name: 'Rotated corner',
+        x: 0,
+        y: 0,
+        width: 0.25,
+        height: 0.25,
+        rotation: -45,
+        layerPlacement: 'above-frame',
+        cropMode: 'crop-to-fill',
+      },
+    ]);
+
+    const result = await new ImagePipeline(new CenterCropStrategy()).process({
+      captures: [redCapture, blueCapture],
+      framePng: frame,
+      slots,
+    });
+    expect(result).toMatchObject({ width: 400, height: 400 });
+
+    const clockwiseRotatedCorner = await pixelAt(result.bytes, 261, 264);
+    expect(clockwiseRotatedCorner.r).toBeGreaterThan(190);
+    expect(clockwiseRotatedCorner.g).toBeLessThan(70);
+
+    const counterClockwiseMiss = await pixelAt(result.bytes, 261, 136);
+    expect(counterClockwiseMiss.r).toBeGreaterThan(230);
+    expect(counterClockwiseMiss.g).toBeGreaterThan(230);
+    expect(counterClockwiseMiss.b).toBeGreaterThan(225);
+
+    const cornerCenter = await pixelAt(result.bytes, 50, 50);
+    expect(cornerCenter.b).toBeGreaterThan(190);
+    expect(cornerCenter.r).toBeLessThan(70);
+
+    const cornerRotatedTip = await pixelAt(result.bytes, 50, 110);
+    expect(cornerRotatedTip.b).toBeGreaterThan(190);
+    expect(cornerRotatedTip.r).toBeLessThan(70);
+
+    const cornerOutsideDiamond = await pixelAt(result.bytes, 95, 95);
+    expect(cornerOutsideDiamond.r).toBeGreaterThan(230);
+    expect(cornerOutsideDiamond.g).toBeGreaterThan(230);
+    expect(cornerOutsideDiamond.b).toBeGreaterThan(225);
+  }, 20_000);
 });
 
 async function transparentPng(width: number, height: number): Promise<Buffer> {

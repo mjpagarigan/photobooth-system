@@ -25,7 +25,7 @@ The active frame identity and required shot count captured when a guest session 
 _Avoid_: Selected frame
 
 **Photo slot**:
-A movable, resizable region that places one captured photo beneath the frame artwork.
+A movable, resizable, rotatable (`-180` to `180` degrees) region that places one captured photo beneath or above the frame artwork.
 _Avoid_: Placeholder, crop box
 
 **Shot count**:
@@ -33,7 +33,7 @@ The number of photos a session captures, equal to the active frame's number of p
 _Avoid_: Capture count, slot count
 
 **Layer order**:
-The back-to-front ordering of photo slots beneath the transparent frame artwork.
+The back-to-front ordering of photo slots and the transparent frame artwork in one stack, allowing slots to sit beneath or above the frame artwork.
 _Avoid_: Slot number, shot order
 
 **Recruitment action**:

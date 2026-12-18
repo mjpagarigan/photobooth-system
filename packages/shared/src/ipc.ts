@@ -311,7 +311,12 @@ export const IpcContracts = {
     response: rpcResultSchema(AdminSettingsSchema),
   },
   'admin:google-photos:get-status': {
-    request: EmptyRequestSchema,
+    request: z
+      .object({
+        verifyAuth: z.boolean().optional(),
+      })
+      .strict()
+      .default({}),
     response: rpcResultSchema(GooglePhotosStatusSchema),
   },
   'admin:google-photos:save-config': {
@@ -326,6 +331,7 @@ export const IpcContracts = {
           albumId: z.string(),
           albumTitle: z.string(),
           shareUrl: z.string(),
+          productUrl: z.string().optional(),
         })
         .strict(),
     ),
@@ -338,6 +344,7 @@ export const IpcContracts = {
           albumId: z.string(),
           albumTitle: z.string(),
           shareUrl: z.string(),
+          productUrl: z.string().optional(),
         })
         .strict(),
     ),
@@ -351,6 +358,7 @@ export const IpcContracts = {
             id: z.string(),
             title: z.string(),
             shareUrl: z.string().optional(),
+            productUrl: z.string().optional(),
           })
           .strict(),
       ),
@@ -513,6 +521,12 @@ export type CameraPreviewFrameEvent = z.infer<typeof CameraPreviewFrameEventSche
 export const PRINTER_HEALTH_EVENT = 'print:health-changed' as const;
 export const PrinterHealthEventSchema = PrinterHealthSchema;
 
+export const CAMERA_CONFIG_EVENT = 'booth:camera-config-changed' as const;
+export const CameraConfigEventSchema = CameraConfigSchema;
+
+export const DISPLAYS_CHANGED_EVENT = 'admin:displays-changed' as const;
+export const DisplaysChangedEventSchema = z.array(DisplayInfoSchema);
+
 export type IpcChannel = keyof typeof IpcContracts;
 export type IpcRequest<C extends IpcChannel> = z.input<(typeof IpcContracts)[C]['request']>;
 export type IpcResponse<C extends IpcChannel> = z.output<(typeof IpcContracts)[C]['response']>;
@@ -548,6 +562,7 @@ export type GraceBoothBridge = {
     subscribe(listener: (snapshot: BoothSnapshot) => void): () => void;
     onCameraFrameRequest(listener: (request: CameraFrameRequestEvent) => void): () => void;
     onCameraPreviewFrame(listener: (frame: CameraPreviewFrameEvent) => void): () => void;
+    onCameraConfigChange?: (listener: (config: CameraConfig) => void) => () => void;
   };
   qrStation: {
     getState(): Promise<RpcResult<QrStationState>>;
@@ -587,17 +602,36 @@ export type GraceBoothBridge = {
       expectedRevision: number;
     }): Promise<RpcResult<AdminSettings>>;
     saveCaptureSettings(input: SaveCaptureSettingsInput): Promise<RpcResult<AdminSettings>>;
-    getGooglePhotosStatus(): Promise<RpcResult<GooglePhotosStatus>>;
+    getGooglePhotosStatus(options?: {
+      verifyAuth?: boolean;
+    }): Promise<RpcResult<GooglePhotosStatus>>;
     saveGooglePhotosConfig(config: GooglePhotosConfig): Promise<RpcResult<GooglePhotosConfig>>;
-    createGooglePhotosAlbum(
-      title: string,
-    ): Promise<RpcResult<{ albumId: string; albumTitle: string; shareUrl: string }>>;
-    listGooglePhotosAlbums(): Promise<
-      RpcResult<{ id: string; title: string; shareUrl?: string | undefined }[]>
+    createGooglePhotosAlbum(title: string): Promise<
+      RpcResult<{
+        albumId: string;
+        albumTitle: string;
+        shareUrl: string;
+        productUrl?: string | undefined;
+      }>
     >;
-    resolveGooglePhotosAlbum(
-      shareUrl: string,
-    ): Promise<RpcResult<{ albumId: string; albumTitle: string; shareUrl: string }>>;
+    listGooglePhotosAlbums(): Promise<
+      RpcResult<
+        {
+          id: string;
+          title: string;
+          shareUrl?: string | undefined;
+          productUrl?: string | undefined;
+        }[]
+      >
+    >;
+    resolveGooglePhotosAlbum(shareUrl: string): Promise<
+      RpcResult<{
+        albumId: string;
+        albumTitle: string;
+        shareUrl: string;
+        productUrl?: string | undefined;
+      }>
+    >;
     syncGooglePhotosNow(): Promise<
       RpcResult<{ processed: number; succeeded: number; failed: number }>
     >;
@@ -606,6 +640,7 @@ export type GraceBoothBridge = {
     getDisplays(): Promise<RpcResult<DisplayInfo[]>>;
     swapDisplays(): Promise<RpcResult<DisplayInfo[]>>;
     saveDualDisplaySettings(input: DualDisplaySettings): Promise<RpcResult<DualDisplaySettings>>;
+    onDisplaysChange?: (listener: (displays: DisplayInfo[]) => void) => () => void;
     listFrames(): Promise<RpcResult<FrameSummary[]>>;
     chooseFrame(): Promise<RpcResult<FrameImportCandidate | null>>;
     addFrame(input: {

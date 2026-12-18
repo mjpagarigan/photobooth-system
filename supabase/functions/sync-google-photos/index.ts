@@ -45,6 +45,7 @@ const DEFAULT_SYNC_DEPS: SyncQueueDependencies = {
 export async function processGooglePhotosSyncQueue(
   admin: AdminClient = createAdminClient(),
   deps: Partial<SyncQueueDependencies> = {},
+  options: { manual?: boolean } = {},
 ): Promise<{ processed: number; succeeded: number; failed: number }> {
   const resolved: SyncQueueDependencies = {
     readUploadedBytes: deps.readUploadedBytes ?? DEFAULT_SYNC_DEPS.readUploadedBytes,
@@ -67,107 +68,131 @@ export async function processGooglePhotosSyncQueue(
   }
 
   const config = configData as GoogleConfigRow;
+  const manual = options.manual === true;
+  const maxBatches = manual ? 5 : 1;
+  const batchSize = manual ? 10 : 5;
 
-  const { data: claimedData, error: claimError } = await admin.rpc('claim_google_photos_sync', {
-    p_batch_size: 5,
-    p_lease_seconds: 60,
-  });
-
-  if (claimError || !claimedData || !Array.isArray(claimedData) || claimedData.length === 0) {
-    return { processed: 0, succeeded: 0, failed: 0 };
-  }
-
-  const jobs = claimedData as ClaimedJob[];
-  let succeeded = 0;
-  let failed = 0;
-
+  let totalProcessed = 0;
+  let totalSucceeded = 0;
+  let totalFailed = 0;
   const clientId = resolved.getEnv('GOOGLE_CLIENT_ID') || 'mock_client_id';
   const clientSecret = resolved.getEnv('GOOGLE_CLIENT_SECRET') || 'mock_client_secret';
-  let accessToken = 'mock_access_token';
+  let accessToken: string | null = null;
 
-  if (config.refresh_token_encrypted && clientId !== 'mock_client_id') {
-    try {
-      accessToken = await resolved.refreshGoogleAccessToken(
-        clientId,
-        clientSecret,
-        config.refresh_token_encrypted,
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to refresh token';
-      for (const job of jobs) {
-        await admin.rpc('fail_google_photos_sync', {
-          p_job_id: job.id,
-          p_error_message: msg,
-          p_backoff_seconds: 30,
-        });
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    const claimArgs = manual
+      ? { p_batch_size: batchSize, p_lease_seconds: 60, p_manual: true }
+      : { p_batch_size: batchSize, p_lease_seconds: 60 };
+    const { data: claimedData, error: claimError } = await admin.rpc(
+      'claim_google_photos_sync',
+      claimArgs,
+    );
+
+    if (claimError || !claimedData || !Array.isArray(claimedData) || claimedData.length === 0) {
+      break;
+    }
+
+    const jobs = claimedData as ClaimedJob[];
+    if (accessToken === null) {
+      if (config.refresh_token_encrypted && clientId !== 'mock_client_id') {
+        try {
+          accessToken = await resolved.refreshGoogleAccessToken(
+            clientId,
+            clientSecret,
+            config.refresh_token_encrypted,
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to refresh token';
+          for (const job of jobs) {
+            await admin.rpc('fail_google_photos_sync', {
+              p_job_id: job.id,
+              p_error_message: msg,
+              p_backoff_seconds: 30,
+            });
+          }
+          totalProcessed += jobs.length;
+          totalFailed += jobs.length;
+          break;
+        }
+      } else if (!config.refresh_token_encrypted && clientId !== 'mock_client_id') {
+        const missingTokenMsg =
+          'Google account is missing offline sync authorization. Please authorize Google in Kiosk Admin.';
+        for (const job of jobs) {
+          await admin.rpc('fail_google_photos_sync', {
+            p_job_id: job.id,
+            p_error_message: missingTokenMsg,
+            p_backoff_seconds: 60,
+          });
+        }
+        totalProcessed += jobs.length;
+        totalFailed += jobs.length;
+        break;
+      } else {
+        accessToken = 'mock_access_token';
       }
-      return { processed: jobs.length, succeeded: 0, failed: jobs.length };
     }
-  } else if (!config.refresh_token_encrypted && clientId !== 'mock_client_id') {
-    const missingTokenMsg =
-      'Google account is missing offline sync authorization. Please authorize Google in Kiosk Admin.';
-    for (const job of jobs) {
-      await admin.rpc('fail_google_photos_sync', {
-        p_job_id: job.id,
-        p_error_message: missingTokenMsg,
-        p_backoff_seconds: 60,
-      });
-    }
-    return { processed: jobs.length, succeeded: 0, failed: jobs.length };
-  }
 
-  for (const job of jobs) {
-    try {
-      const targetAlbumId = job.album_id?.trim() || config.album_id?.trim() || null;
-      if (!targetAlbumId) {
+    let batchSucceeded = 0;
+    let batchFailed = 0;
+
+    for (const job of jobs) {
+      try {
+        const targetAlbumId = job.album_id?.trim() || config.album_id?.trim() || null;
+        if (!targetAlbumId) {
+          const backoffSec = Math.min(300, 15 * Math.pow(2, Math.max(0, job.attempt_count - 1)));
+          await admin.rpc('fail_google_photos_sync', {
+            p_job_id: job.id,
+            p_error_message: 'No target Google Photos album configured for this photo.',
+            p_backoff_seconds: backoffSec,
+          });
+          batchFailed++;
+          continue;
+        }
+
+        const jpegBytes = await resolved.readUploadedBytes(admin, {
+          storage_backend: job.storage_backend,
+          storage_object_path: job.storage_object_path,
+          content_type: 'image/jpeg',
+        });
+
+        const fileName = `photostrip_${job.session_id.slice(0, 8)}.jpg`;
+        const uploadToken = await resolved.uploadBytesToGooglePhotos(
+          accessToken,
+          jpegBytes,
+          fileName,
+        );
+        const mediaId = await resolved.addMediaItemToAlbum(
+          accessToken,
+          targetAlbumId,
+          uploadToken,
+          `M.A.T. Photobooth - Session ${job.session_id}`,
+        );
+
+        await admin.rpc('complete_google_photos_sync', {
+          p_job_id: job.id,
+          p_google_media_id: mediaId,
+        });
+
+        batchSucceeded++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Upload failed';
         const backoffSec = Math.min(300, 15 * Math.pow(2, Math.max(0, job.attempt_count - 1)));
         await admin.rpc('fail_google_photos_sync', {
           p_job_id: job.id,
-          p_error_message: 'No target Google Photos album configured for this photo.',
+          p_error_message: msg,
           p_backoff_seconds: backoffSec,
         });
-        failed++;
-        continue;
+        batchFailed++;
       }
-
-      const jpegBytes = await resolved.readUploadedBytes(admin, {
-        storage_backend: job.storage_backend,
-        storage_object_path: job.storage_object_path,
-        content_type: 'image/jpeg',
-      });
-
-      const fileName = `photostrip_${job.session_id.slice(0, 8)}.jpg`;
-      const uploadToken = await resolved.uploadBytesToGooglePhotos(
-        accessToken,
-        jpegBytes,
-        fileName,
-      );
-      const mediaId = await resolved.addMediaItemToAlbum(
-        accessToken,
-        targetAlbumId,
-        uploadToken,
-        `M.A.T. Photobooth - Session ${job.session_id}`,
-      );
-
-      await admin.rpc('complete_google_photos_sync', {
-        p_job_id: job.id,
-        p_google_media_id: mediaId,
-      });
-
-      succeeded++;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Upload failed';
-      const backoffSec = Math.min(300, 15 * Math.pow(2, Math.max(0, job.attempt_count - 1)));
-      await admin.rpc('fail_google_photos_sync', {
-        p_job_id: job.id,
-        p_error_message: msg,
-        p_backoff_seconds: backoffSec,
-      });
-      failed++;
     }
+
+    totalProcessed += jobs.length;
+    totalSucceeded += batchSucceeded;
+    totalFailed += batchFailed;
+    if (jobs.length < batchSize) break;
   }
 
-  return { processed: jobs.length, succeeded, failed };
+  return { processed: totalProcessed, succeeded: totalSucceeded, failed: totalFailed };
 }
 
 export async function handler(): Promise<Response> {

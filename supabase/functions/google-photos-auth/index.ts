@@ -37,13 +37,14 @@ const DEFAULT_AUTH_DEPS: GooglePhotosAuthDependencies = {
   getEnv: (key) => Deno.env.get(key),
 };
 
-const OAUTH_SCOPES = [
-  'https://www.googleapis.com/auth/photoslibrary',
-  'https://www.googleapis.com/auth/photoslibrary.sharing',
+export const OAUTH_SCOPES = [
   'https://www.googleapis.com/auth/photoslibrary.appendonly',
   'https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata',
+  'https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata',
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
+
+const AUTH_CHECK_CACHE_TTL_MS = 60_000;
 
 export type OAuthCallbackOutcome =
   | { kind: 'connected'; email: string | null }
@@ -285,6 +286,13 @@ export function createGooglePhotosAuthHandler(
     getEnv: deps.getEnv ?? DEFAULT_AUTH_DEPS.getEnv,
   };
 
+  let cachedAuthCheck: {
+    refreshToken: string;
+    authValid: boolean;
+    authError: string | null;
+    checkedAt: number;
+  } | null = null;
+
   return async function handleRequest(request: Request): Promise<Response> {
     const correlationId = requestId();
     const url = new URL(request.url);
@@ -360,7 +368,7 @@ export function createGooglePhotosAuthHandler(
             tokenData.refresh_token || existingConfig?.refresh_token_encrypted || null;
 
           if (existingConfig) {
-            await admin
+            const { error: updateError } = await admin
               .from('google_photos_config')
               .update({
                 connected_email: email,
@@ -369,15 +377,22 @@ export function createGooglePhotosAuthHandler(
                 updated_at: new Date().toISOString(),
               })
               .eq('id', 1);
+            if (updateError) {
+              throw new Error(updateError.message || 'Failed to save Google Photos authorization.');
+            }
           } else {
-            await admin.from('google_photos_config').insert({
+            const { error: insertError } = await admin.from('google_photos_config').insert({
               id: 1,
               connected_email: email,
               refresh_token_encrypted: refreshTokenToSave,
               enabled: true,
               updated_at: new Date().toISOString(),
             });
+            if (insertError) {
+              throw new Error(insertError.message || 'Failed to save Google Photos authorization.');
+            }
           }
+          cachedAuthCheck = null;
 
           return oauthCallbackResponse({ kind: 'connected', email }, 200);
         } catch (err) {
@@ -433,6 +448,49 @@ export function createGooglePhotosAuthHandler(
             )}&response_type=code&scope=${encodeURIComponent(OAUTH_SCOPES)}&access_type=offline&prompt=consent`
           : null;
 
+        const hasRefreshToken = Boolean(configData?.refresh_token_encrypted);
+        const hasCredentials = Boolean(clientId && clientSecret);
+        const forceVerify = body.verifyAuth === true;
+        let authValid = false;
+        let authError: string | null = null;
+
+        if (hasRefreshToken && hasCredentials && configData?.refresh_token_encrypted && clientId && clientSecret) {
+          const nowMs = Date.now();
+          const cacheFresh =
+            !forceVerify &&
+            cachedAuthCheck !== null &&
+            cachedAuthCheck.refreshToken === configData.refresh_token_encrypted &&
+            nowMs - cachedAuthCheck.checkedAt < AUTH_CHECK_CACHE_TTL_MS;
+          if (cacheFresh && cachedAuthCheck) {
+            authValid = cachedAuthCheck.authValid;
+            authError = cachedAuthCheck.authError;
+          } else {
+            try {
+              await resolved.refreshGoogleAccessToken(
+                clientId,
+                clientSecret,
+                configData.refresh_token_encrypted,
+              );
+              authValid = true;
+              authError = null;
+            } catch (err) {
+              authValid = false;
+              authError =
+                err instanceof Error
+                  ? err.message
+                  : 'Google authorization expired or could not be verified.';
+            }
+            cachedAuthCheck = {
+              refreshToken: configData.refresh_token_encrypted,
+              authValid,
+              authError,
+              checkedAt: nowMs,
+            };
+          }
+        } else if (!hasCredentials) {
+          authError = 'Google OAuth secrets are missing in Supabase Edge Functions.';
+        }
+
         return jsonResponse(
           {
             config: {
@@ -450,8 +508,10 @@ export function createGooglePhotosAuthHandler(
                 ? new Date(statsRow.last_synced_at).getTime()
                 : null,
             },
-            hasRefreshToken: Boolean(configData?.refresh_token_encrypted),
-            hasCredentials: Boolean(clientId && clientSecret),
+            hasRefreshToken,
+            hasCredentials,
+            authValid,
+            authError,
             authUrl,
           },
           200,
@@ -599,7 +659,7 @@ export function createGooglePhotosAuthHandler(
       }
 
       if (action === 'sync-now') {
-        const result = await resolved.processGooglePhotosSyncQueue(admin);
+        const result = await resolved.processGooglePhotosSyncQueue(admin, {}, { manual: true });
         return jsonResponse({ ok: true, data: result }, 200, {}, correlationId);
       }
 
@@ -616,6 +676,7 @@ export function createGooglePhotosAuthHandler(
             updated_at: new Date().toISOString(),
           })
           .eq('id', 1);
+        cachedAuthCheck = null;
 
         return jsonResponse({ ok: true, data: {} }, 200, {}, correlationId);
       }

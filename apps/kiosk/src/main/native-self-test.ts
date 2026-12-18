@@ -65,40 +65,45 @@ export async function runNativeSelfTest(workerUrl: URL): Promise<SelfTestResult>
         framePng: frame,
         slots: [
           {
-          slotIndex: 1,
-          zIndex: 0,
+            slotIndex: 1,
+            zIndex: 0,
             name: '1',
             x: 0,
             y: 0,
             width: 1,
             height: 1 / 3,
+            rotation: 0,
+            layerPlacement: 'behind-frame',
             cropMode: 'crop-to-fill',
           },
           {
-          slotIndex: 2,
-          zIndex: 1,
+            slotIndex: 2,
+            zIndex: 1,
             name: '2',
             x: 0,
             y: 1 / 3,
             width: 1,
             height: 1 / 3,
+            rotation: 0,
+            layerPlacement: 'behind-frame',
             cropMode: 'crop-to-fill',
           },
           {
-          slotIndex: 3,
-          zIndex: 2,
+            slotIndex: 3,
+            zIndex: 2,
             name: '3',
             x: 0,
             y: 2 / 3,
             width: 1,
             height: 1 / 3,
+            rotation: 0,
+            layerPlacement: 'behind-frame',
             cropMode: 'crop-to-fill',
           },
         ],
         frameAspectRatio: 1 / 3,
       });
-      result.worker =
-        processed.width === 120 && processed.height === 360 && processed.byteSize > 0;
+      result.worker = processed.width === 120 && processed.height === 360 && processed.byteSize > 0;
     } finally {
       await worker.close();
     }

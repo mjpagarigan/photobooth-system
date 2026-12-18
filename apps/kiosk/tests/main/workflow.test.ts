@@ -97,8 +97,7 @@ describe('booth workflow camera recovery', () => {
 
     await expect(workflow.start()).rejects.toMatchObject({
       code: 'frame_missing',
-      safeMessage:
-        'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
+      safeMessage: 'No photo frames are configured yet. Open Admin -> Frame Editor to add a frame.',
     });
 
     const png = await sharp({
@@ -432,6 +431,8 @@ describe('per-shot capture review and continuous mode', () => {
         y: 0.05,
         width: 0.4,
         height: 0.4,
+        rotation: 0,
+        layerPlacement: 'behind-frame' as const,
         cropMode: 'crop-to-fill' as const,
       })),
     );
@@ -1208,6 +1209,8 @@ describe('dual display handoff', () => {
           y: 0.1,
           width: 0.8,
           height: 0.25,
+          rotation: 0,
+          layerPlacement: 'behind-frame',
           cropMode: 'crop-to-fill',
         },
         {
@@ -1218,6 +1221,8 @@ describe('dual display handoff', () => {
           y: 0.4,
           width: 0.8,
           height: 0.25,
+          rotation: 0,
+          layerPlacement: 'behind-frame',
           cropMode: 'crop-to-fill',
         },
         {
@@ -1228,6 +1233,8 @@ describe('dual display handoff', () => {
           y: 0.7,
           width: 0.8,
           height: 0.25,
+          rotation: 0,
+          layerPlacement: 'behind-frame',
           cropMode: 'crop-to-fill',
         },
       ],
@@ -1584,6 +1591,8 @@ describe('print choice at review', () => {
         y: 0,
         width: 1,
         height: 1,
+        rotation: 0,
+        layerPlacement: 'behind-frame',
         cropMode: 'crop-to-fill',
       },
     ]);
@@ -2339,6 +2348,8 @@ function createWorkflow(
         y: (slotIndex - 1) * 0.3,
         width: 0.8,
         height: 0.25,
+        rotation: 0,
+        layerPlacement: 'behind-frame' as const,
         cropMode: 'crop-to-fill' as const,
       })),
     );

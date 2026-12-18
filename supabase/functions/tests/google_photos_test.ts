@@ -41,7 +41,7 @@ Deno.test('refreshGoogleAccessToken rejects invalid credentials with 401', async
   assertEquals(err.code, 'google_auth_expired');
 });
 
-Deno.test('createAlbumInGooglePhotos creates and shares album', async () => {
+Deno.test('createAlbumInGooglePhotos creates album and returns productUrl as shareUrl', async () => {
   const mockFetch: typeof fetch = (input, init) => {
     const url = String(input);
     if (url.endsWith('/v1/albums')) {
@@ -57,16 +57,6 @@ Deno.test('createAlbumInGooglePhotos creates and shares album', async () => {
         ),
       );
     }
-    if (url.includes(':share')) {
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            shareInfo: { shareableUrl: 'https://photos.app.goo.gl/share123' },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      );
-    }
     return Promise.reject(new Error('Unknown url'));
   };
 
@@ -76,7 +66,8 @@ Deno.test('createAlbumInGooglePhotos creates and shares album', async () => {
 
   assertEquals(result.albumId, 'created_album_123');
   assertEquals(result.albumTitle, 'Celebration 2026');
-  assertEquals(result.shareUrl, 'https://photos.app.goo.gl/share123');
+  assertEquals(result.shareUrl, 'https://photos.google.com/lr/album/created_album_123');
+  assertEquals(result.productUrl, 'https://photos.google.com/lr/album/created_album_123');
 });
 
 Deno.test('listGooglePhotosAlbums returns array of albums', async () => {
@@ -171,45 +162,65 @@ Deno.test('resolveAlbumShareUrl resolves share URL to album title and ID', async
   assertEquals(resolved.albumTitle, 'Sunday Service 2026');
 });
 
-Deno.test('listGooglePhotosAlbums merges both user albums and shared albums without duplicates', async () => {
+Deno.test('listGooglePhotosAlbums paginates app-created albums without duplicates and throws on HTTP error', async () => {
   const mockFetch: typeof fetch = (input) => {
     const url = String(input);
-    if (url.includes('/v1/albums')) {
+    if (url.includes('pageToken=next_page_2')) {
       return Promise.resolve(
         new Response(
           JSON.stringify({
             albums: [
-              { id: 'alb_1', title: 'Album 1', productUrl: 'https://photos.google.com/1' },
-              { id: 'alb_shared_dup', title: 'Shared Dup', productUrl: 'https://photos.google.com/dup' },
+              { id: 'alb_dup', title: 'Album Dup', productUrl: 'https://photos.google.com/dup' },
+              { id: 'alb_2', title: 'Album 2', productUrl: 'https://photos.google.com/2' },
             ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
       );
     }
-    if (url.includes('/v1/sharedAlbums')) {
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            sharedAlbums: [
-              { id: 'alb_shared_dup', title: 'Shared Dup', productUrl: 'https://photos.google.com/dup' },
-              { id: 'alb_shared_2', title: 'Shared 2', productUrl: 'https://photos.google.com/2' },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      );
-    }
-    return Promise.reject(new Error('Unknown url'));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          albums: [
+            { id: 'alb_1', title: 'Album 1', productUrl: 'https://photos.google.com/1' },
+            { id: 'alb_dup', title: 'Album Dup', productUrl: 'https://photos.google.com/dup' },
+          ],
+          nextPageToken: 'next_page_2',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
   };
 
   const albums = await listGooglePhotosAlbums('token', { fetchImpl: mockFetch });
   assertEquals(albums.length, 3);
-  assertEquals(albums.map((a) => a.id), ['alb_1', 'alb_shared_dup', 'alb_shared_2']);
+  assertEquals(albums.map((a) => a.id), ['alb_1', 'alb_dup', 'alb_2']);
+
+  const forbiddenFetch: typeof fetch = () =>
+    Promise.resolve(new Response('PERMISSION_DENIED', { status: 403 }));
+  const err = await assertRejects(
+    () => listGooglePhotosAlbums('token', { fetchImpl: forbiddenFetch }),
+    ApiError,
+  );
+  assertEquals(err.status, 403);
+  assertEquals(err.code, 'forbidden');
 });
 
-Deno.test('resolveAlbumShareUrl throws ApiError when external album cannot be found', async () => {
-  const mockFetch: typeof fetch = () => {
+Deno.test('resolveAlbumShareUrl extracts album ID from full photos.google.com URL and rejects short links clearly', async () => {
+  const directFetch: typeof fetch = (input) => {
+    const url = String(input);
+    if (url.endsWith('/v1/albums/alb_xyz_789')) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'alb_xyz_789',
+            title: 'Direct Album',
+            productUrl: 'https://photos.google.com/lr/album/alb_xyz_789',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    }
     return Promise.resolve(
       new Response(JSON.stringify({ albums: [] }), {
         status: 200,
@@ -218,10 +229,21 @@ Deno.test('resolveAlbumShareUrl throws ApiError when external album cannot be fo
     );
   };
 
+  const resolved = await resolveAlbumShareUrl(
+    'token',
+    'https://photos.google.com/lr/album/alb_xyz_789',
+    { fetchImpl: directFetch },
+  );
+  assertEquals(resolved.albumId, 'alb_xyz_789');
+  assertEquals(resolved.albumTitle, 'Direct Album');
+
   await assertRejects(
-    () => resolveAlbumShareUrl('token', 'https://photos.app.goo.gl/unknown_external', { fetchImpl: mockFetch }),
+    () =>
+      resolveAlbumShareUrl('token', 'https://photos.app.goo.gl/unknown_external', {
+        fetchImpl: directFetch,
+      }),
     Error,
-    'Google Photos API requires the album to be created through the photobooth',
+    'Short links (photos.app.goo.gl) cannot be resolved',
   );
 });
 

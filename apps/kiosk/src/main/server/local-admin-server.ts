@@ -264,6 +264,9 @@ function toUploadJobSummary(job: StoredUploadJob): UploadJobSummary {
     nextAttemptAt: job.nextAttemptAt,
     lastErrorCode: job.lastErrorCode,
     lastErrorMessage: job.lastErrorMessage,
+    previewUrl: null,
+    capturedAt: job.createdAt,
+    frameName: null,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
   };

@@ -4,6 +4,7 @@ import {
   createGooglePhotosAuthHandler,
   escapeHtml,
   handler,
+  OAUTH_SCOPES,
   renderOAuthCallbackPage,
 } from '../google-photos-auth/index.ts';
 
@@ -145,7 +146,22 @@ Deno.test('escapeHtml neutralizes HTML metacharacters', () => {
   );
 });
 
-Deno.test('POST get-status forwards albumId to get_google_photos_sync_stats', async () => {
+Deno.test('OAUTH_SCOPES only requests supported post-March-2025 Google Photos scopes', () => {
+  const scopes = OAUTH_SCOPES.split(' ');
+  assertEquals(scopes.includes('https://www.googleapis.com/auth/photoslibrary'), false);
+  assertEquals(scopes.includes('https://www.googleapis.com/auth/photoslibrary.sharing'), false);
+  assertEquals(scopes.includes('https://www.googleapis.com/auth/photoslibrary.appendonly'), true);
+  assertEquals(
+    scopes.includes('https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata'),
+    true,
+  );
+  assertEquals(
+    scopes.includes('https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata'),
+    true,
+  );
+});
+
+Deno.test('POST get-status forwards albumId and verifies Google refresh token health', async () => {
   const { admin, rpcCalls } = createMockAdmin({
     config: {
       connected_email: 'shared@example.org',
@@ -163,10 +179,19 @@ Deno.test('POST get-status forwards albumId to get_google_photos_sync_stats', as
     },
   });
 
+  let refreshCount = 0;
+  let shouldFail = false;
   const authHandler = createGooglePhotosAuthHandler({
     createAdminClient: () => admin,
     authenticateBooth: () => Promise.resolve({ id: 'booth-1' } as never),
     getEnv: TEST_ENV,
+    refreshGoogleAccessToken: () => {
+      refreshCount += 1;
+      if (shouldFail) {
+        return Promise.reject(new Error('Google authentication failed: invalid_grant'));
+      }
+      return Promise.resolve('access-token');
+    },
   });
 
   const response = await authHandler(postAuth({ action: 'get-status', albumId: '  album_laptop_b  ' }));
@@ -176,9 +201,29 @@ Deno.test('POST get-status forwards albumId to get_google_photos_sync_stats', as
   assertEquals(body.stats.syncedCount, 7);
   assertEquals(body.stats.pendingCount, 2);
   assertEquals(body.stats.failedCount, 1);
+  assertEquals(body.authValid, true);
+  assertEquals(body.authError, null);
+  assertEquals(refreshCount, 1);
   assertEquals(rpcCalls, [
     { fn: 'get_google_photos_sync_stats', args: { p_album_id: 'album_laptop_b' } },
   ]);
+
+  // Cached poll does not call Google again within TTL
+  const cachedRes = await authHandler(postAuth({ action: 'get-status', albumId: 'album_laptop_b' }));
+  assertEquals((await cachedRes.json()).authValid, true);
+  assertEquals(refreshCount, 1);
+
+  // verifyAuth: true bypasses cache and surfaces invalid_grant cleanly
+  shouldFail = true;
+  const forcedRes = await authHandler(
+    postAuth({ action: 'get-status', albumId: 'album_laptop_b', verifyAuth: true }),
+  );
+  const forcedBody = await forcedRes.json();
+  assertEquals(forcedRes.status, 200);
+  assertEquals(forcedBody.hasRefreshToken, true);
+  assertEquals(forcedBody.authValid, false);
+  assertStringIncludes(forcedBody.authError, 'invalid_grant');
+  assertEquals(refreshCount, 2);
 });
 
 Deno.test('POST save-config and create-album do not overwrite google_photos_config row id = 1', async () => {

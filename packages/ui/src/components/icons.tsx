@@ -1,10 +1,12 @@
 import {
   Aperture as LucideAperture,
   ArrowDown as LucideArrowDown,
+  ArrowDownToLine as LucideArrowDownToLine,
   ArrowLeft as LucideArrowLeft,
   ArrowLeftRight as LucideArrowLeftRight,
   ArrowRight as LucideArrowRight,
   ArrowUp as LucideArrowUp,
+  ArrowUpToLine as LucideArrowUpToLine,
   Calendar as LucideCalendar,
   Camera as LucideCamera,
   Check as LucideCheck,
@@ -31,6 +33,7 @@ import {
   Images as LucideImages,
   Info as LucideInfo,
   Key as LucideKey,
+  Layers as LucideLayers,
   LayoutGrid as LucideLayoutGrid,
   Link as LucideLink,
   LoaderCircle as LucideLoaderCircle,
@@ -76,10 +79,12 @@ export const Aperture = createAppIcon(LucideAperture);
 export const ArrowClockwise = createAppIcon(LucideRotateCw);
 export const ArrowCounterClockwise = createAppIcon(LucideRotateCcw);
 export const ArrowDown = createAppIcon(LucideArrowDown);
+export const ArrowDownToLine = createAppIcon(LucideArrowDownToLine);
 export const ArrowRight = createAppIcon(LucideArrowRight);
 export const ArrowLeft = createAppIcon(LucideArrowLeft);
 export const ArrowSquareOut = createAppIcon(LucideExternalLink);
 export const ArrowUp = createAppIcon(LucideArrowUp);
+export const ArrowUpToLine = createAppIcon(LucideArrowUpToLine);
 export const ArrowsClockwise = createAppIcon(LucideRefreshCw);
 export const ArrowsLeftRight = createAppIcon(LucideArrowLeftRight);
 export const CalendarBlank = createAppIcon(LucideCalendar);
@@ -109,6 +114,7 @@ export const HandHeart = createAppIcon(LucideHandHeart);
 export const Images = createAppIcon(LucideImages);
 export const Info = createAppIcon(LucideInfo);
 export const Key = createAppIcon(LucideKey);
+export const Layers = createAppIcon(LucideLayers);
 export const LinkSimple = createAppIcon(LucideLink);
 export const LockKey = createAppIcon(LucideLockKeyhole);
 export const MagnifyingGlassPlus = createAppIcon(LucideZoomIn);

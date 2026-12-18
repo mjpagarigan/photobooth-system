@@ -1,10 +1,14 @@
 import {
   BOOTH_SNAPSHOT_EVENT,
   BoothSnapshotEventSchema,
+  CAMERA_CONFIG_EVENT,
+  CameraConfigEventSchema,
   CAMERA_FRAME_REQUEST_EVENT,
   CameraFrameRequestEventSchema,
   CAMERA_PREVIEW_FRAME_EVENT,
   CameraPreviewFrameEventSchema,
+  DISPLAYS_CHANGED_EVENT,
+  DisplaysChangedEventSchema,
   PRINTER_HEALTH_EVENT,
   PrinterHealthEventSchema,
   QR_STATION_EVENT,
@@ -77,6 +81,14 @@ const bridge: GraceBoothBridge = {
       ipcRenderer.on(CAMERA_PREVIEW_FRAME_EVENT, handler);
       return () => ipcRenderer.removeListener(CAMERA_PREVIEW_FRAME_EVENT, handler);
     },
+    onCameraConfigChange: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: unknown): void => {
+        const parsed = CameraConfigEventSchema.safeParse(value);
+        if (parsed.success) listener(parsed.data);
+      };
+      ipcRenderer.on(CAMERA_CONFIG_EVENT, handler);
+      return () => ipcRenderer.removeListener(CAMERA_CONFIG_EVENT, handler);
+    },
   },
   qrStation: {
     getState: () => invoke('qr-station:get-state', {}),
@@ -121,7 +133,7 @@ const bridge: GraceBoothBridge = {
     getSettings: () => invoke('admin:get-settings', {}),
     saveSettings: (input) => invoke('admin:save-settings', input),
     saveCaptureSettings: (input) => invoke('admin:save-capture-settings', input),
-    getGooglePhotosStatus: () => invoke('admin:google-photos:get-status', {}),
+    getGooglePhotosStatus: (options) => invoke('admin:google-photos:get-status', options ?? {}),
     saveGooglePhotosConfig: (config) => invoke('admin:google-photos:save-config', config),
     createGooglePhotosAlbum: (title) => invoke('admin:google-photos:create-album', { title }),
     listGooglePhotosAlbums: () => invoke('admin:google-photos:list-albums', {}),
@@ -133,6 +145,14 @@ const bridge: GraceBoothBridge = {
     getDisplays: () => invoke('admin:get-displays', {}),
     swapDisplays: () => invoke('admin:swap-displays', {}),
     saveDualDisplaySettings: (input) => invoke('admin:save-dual-display-settings', input),
+    onDisplaysChange: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: unknown): void => {
+        const parsed = DisplaysChangedEventSchema.safeParse(value);
+        if (parsed.success) listener(parsed.data);
+      };
+      ipcRenderer.on(DISPLAYS_CHANGED_EVENT, handler);
+      return () => ipcRenderer.removeListener(DISPLAYS_CHANGED_EVENT, handler);
+    },
     listFrames: () => invoke('admin:list-frames', {}),
     chooseFrame: () => invoke('admin:choose-frame', {}),
     addFrame: (input) => invoke('admin:add-frame', input),

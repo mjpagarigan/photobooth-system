@@ -1054,7 +1054,11 @@ export class LocalRepository {
       if (!row) return null;
       const job = mapUploadJob(row as Record<string, unknown>);
       const session = this.requireSession(job.sessionId);
-      const nextSessionState = reduceSessionState(session.state, 'upload_begin');
+      const isPostSessionRetry =
+        session.state === 'ready' || session.state === 'final' || session.state === 'attract';
+      const nextSessionState = isPostSessionRetry
+        ? session.state
+        : reduceSessionState(session.state, 'upload_begin');
       const result = this.database.raw
         .prepare(
           `UPDATE upload_jobs SET state = 'creating_upload', lease_owner = ?, lease_until = ?,
@@ -1062,14 +1066,16 @@ export class LocalRepository {
         )
         .run(leaseOwner, now + leaseDurationMs, now, job.id, job.state);
       if (result.changes !== 1) return null;
-      const sessionResult = this.database.raw
-        .prepare(
-          `UPDATE sessions SET state = ?, updated_at = ?
-          WHERE id = ? AND state = 'pending_upload'`,
-        )
-        .run(nextSessionState, now, job.sessionId);
-      if (sessionResult.changes !== 1) {
-        throw new AppError('state_conflict', 'The upload session could not be claimed safely.');
+      if (!isPostSessionRetry) {
+        const sessionResult = this.database.raw
+          .prepare(
+            `UPDATE sessions SET state = ?, updated_at = ?
+            WHERE id = ? AND state = 'pending_upload'`,
+          )
+          .run(nextSessionState, now, job.sessionId);
+        if (sessionResult.changes !== 1) {
+          throw new AppError('state_conflict', 'The upload session could not be claimed safely.');
+        }
       }
       return this.requireUploadJob(job.id);
     })();
@@ -1112,14 +1118,68 @@ export class LocalRepository {
   }
 
   resumeAuthenticationPausedUploads(now = Date.now()): number {
-    return this.database.raw
-      .prepare(
-        `UPDATE upload_jobs SET next_attempt_at = NULL, updated_at = ?
-        WHERE state = 'queued' AND last_error_code IN (
-          'cloud_auth_required', 'cloud_auth_expired', 'cloud_unconfigured'
-        )`,
-      )
-      .run(now).changes;
+    return this.database.raw.transaction(() => {
+      const pausedRows = this.database.raw
+        .prepare(
+          `SELECT id, session_id FROM upload_jobs
+          WHERE state IN ('queued', 'failed') AND last_error_code IN (
+            'cloud_auth_required', 'cloud_auth_expired', 'cloud_unconfigured', 'saved_locally_offline'
+          )`,
+        )
+        .all() as { id: string; session_id: string }[];
+      const updated = this.database.raw
+        .prepare(
+          `UPDATE upload_jobs SET state = 'queued', automatic_retry_index = 0,
+            next_attempt_at = NULL, lease_owner = NULL, lease_until = NULL, updated_at = ?
+          WHERE state IN ('queued', 'failed') AND last_error_code IN (
+            'cloud_auth_required', 'cloud_auth_expired', 'cloud_unconfigured', 'saved_locally_offline'
+          )`,
+        )
+        .run(now).changes;
+      const resumeSession = this.database.raw.prepare(
+        `UPDATE sessions SET state = 'pending_upload', last_error_code = NULL,
+          last_error_message = NULL, updated_at = ?
+        WHERE id = ? AND state = 'upload_failed'`,
+      );
+      for (const row of pausedRows) {
+        resumeSession.run(now, row.session_id);
+      }
+      return updated;
+    })();
+  }
+
+  listSucceededUploadJobs(): StoredUploadJob[] {
+    const rowset = this.database.raw
+      .prepare(`${JOB_SELECT} WHERE state = 'succeeded' ORDER BY updated_at DESC, id DESC`)
+      .all();
+    return rowset.map((row) => mapUploadJob(row as Record<string, unknown>));
+  }
+
+  reclassifyLocalOnlySucceededUpload(
+    jobId: string,
+    sessionId: string,
+    clearCloudSessionId: boolean,
+    now = Date.now(),
+  ): void {
+    this.database.raw.transaction(() => {
+      if (clearCloudSessionId) {
+        this.database.raw
+          .prepare(
+            `UPDATE sessions SET cloud_photo_session_id = NULL, updated_at = ?
+            WHERE id = ? AND cloud_photo_session_id = ?`,
+          )
+          .run(now, sessionId, sessionId);
+      }
+      this.database.raw
+        .prepare(
+          `UPDATE upload_jobs SET state = 'failed', next_attempt_at = NULL,
+            last_error_code = 'saved_locally_offline',
+            last_error_message = 'Saved locally only. Retry upload to send to cloud.',
+            lease_owner = NULL, lease_until = NULL, updated_at = ?
+          WHERE id = ? AND state = 'succeeded'`,
+        )
+        .run(now, jobId);
+    })();
   }
 
   updateUploadJob(
@@ -1167,7 +1227,7 @@ export class LocalRepository {
     const result = this.database.raw
       .prepare(
         `UPDATE sessions SET cloud_photo_session_id = ?, public_secret_ref = ?, updated_at = ?
-        WHERE id = ? AND state = 'uploading'
+        WHERE id = ? AND state IN ('uploading', 'ready', 'final', 'attract')
           AND (cloud_photo_session_id IS NULL OR cloud_photo_session_id = ?)`,
       )
       .run(cloudPhotoSessionId, publicSecretRef, now, sessionId, cloudPhotoSessionId);
@@ -1184,7 +1244,11 @@ export class LocalRepository {
         throw new AppError('upload_not_retryable', 'This upload does not need a manual retry.');
       }
       const session = this.requireSession(job.sessionId);
-      const nextSessionState = reduceSessionState(session.state, 'resume_upload');
+      const isPostSessionRetry =
+        session.state === 'ready' || session.state === 'final' || session.state === 'attract';
+      const nextSessionState = isPostSessionRetry
+        ? session.state
+        : reduceSessionState(session.state, 'resume_upload');
       this.database.raw
         .prepare(
           `UPDATE upload_jobs SET state = 'queued', automatic_retry_index = 0,
@@ -1194,14 +1258,67 @@ export class LocalRepository {
             updated_at = ? WHERE id = ?`,
         )
         .run(now, jobId);
-      this.database.raw
-        .prepare(
-          `UPDATE sessions SET state = ?, last_error_code = NULL,
-            last_error_message = NULL, updated_at = ? WHERE id = ? AND state = 'upload_failed'`,
-        )
-        .run(nextSessionState, now, job.sessionId);
+      if (!isPostSessionRetry) {
+        this.database.raw
+          .prepare(
+            `UPDATE sessions SET state = ?, last_error_code = NULL,
+              last_error_message = NULL, updated_at = ? WHERE id = ? AND state IN ('upload_failed', 'interrupted')`,
+          )
+          .run(nextSessionState, now, job.sessionId);
+      }
       this.recordAudit('upload_retry', 'success', null, now);
       return this.requireUploadJob(jobId);
+    })();
+  }
+
+  markUploadLocalFallback(
+    jobId: string,
+    input: {
+      publicSecretRef: string;
+      readyAt: number;
+      expiresAt: number;
+      errorCode: string;
+      errorMessage: string;
+    },
+    now = Date.now(),
+  ): StoredSession {
+    return this.database.raw.transaction(() => {
+      const job = this.requireUploadJob(jobId);
+      const session = this.requireSession(job.sessionId);
+      const isAlreadyDelivered =
+        session.state === 'ready' || session.state === 'final' || session.state === 'attract';
+      const nextSessionState = isAlreadyDelivered
+        ? session.state
+        : reduceSessionState(session.state, 'confirmation_ready');
+      this.database.raw
+        .prepare(
+          `UPDATE upload_jobs SET state = 'failed', next_attempt_at = NULL,
+            last_error_code = ?, last_error_message = ?,
+            lease_owner = NULL, lease_until = NULL,
+            lifetime_failure_count = lifetime_failure_count + 1,
+            updated_at = ? WHERE id = ?`,
+        )
+        .run(input.errorCode, input.errorMessage, now, jobId);
+      const result = this.database.raw
+        .prepare(
+          `UPDATE sessions SET state = ?, public_secret_ref = ?,
+            ready_at = ?, expires_at = ?, last_error_code = ?, last_error_message = ?,
+            updated_at = ? WHERE id = ? AND state IN ('uploading', 'pending_upload', 'upload_failed', 'ready', 'final', 'attract')`,
+        )
+        .run(
+          nextSessionState,
+          input.publicSecretRef,
+          input.readyAt,
+          input.expiresAt,
+          input.errorCode,
+          input.errorMessage,
+          now,
+          job.sessionId,
+        );
+      if (result.changes !== 1) {
+        throw new AppError('state_conflict', 'Offline delivery state could not be saved.');
+      }
+      return this.requireSession(job.sessionId);
     })();
   }
 
@@ -1218,7 +1335,11 @@ export class LocalRepository {
     return this.database.raw.transaction(() => {
       const job = this.requireUploadJob(jobId);
       const session = this.requireSession(job.sessionId);
-      const nextSessionState = reduceSessionState(session.state, 'confirmation_ready');
+      const isPostSessionRetry =
+        session.state === 'ready' || session.state === 'final' || session.state === 'attract';
+      const nextSessionState = isPostSessionRetry
+        ? session.state
+        : reduceSessionState(session.state, 'confirmation_ready');
       this.database.raw
         .prepare(
           `UPDATE upload_jobs SET state = 'succeeded', next_attempt_at = NULL,
@@ -1230,7 +1351,7 @@ export class LocalRepository {
         .prepare(
           `UPDATE sessions SET state = ?, cloud_photo_session_id = ?, public_secret_ref = ?,
             ready_at = ?, expires_at = ?, last_error_code = NULL, last_error_message = NULL,
-            updated_at = ? WHERE id = ? AND state = 'uploading'`,
+            updated_at = ? WHERE id = ? AND state IN ('uploading', 'pending_upload', 'upload_failed', 'ready', 'final', 'attract')`,
         )
         .run(
           nextSessionState,
@@ -1261,10 +1382,11 @@ export class LocalRepository {
       const job = this.requireUploadJob(jobId);
       const terminal = input.retryAt === null;
       const session = this.requireSession(job.sessionId);
-      const nextSessionState = reduceSessionState(
-        session.state,
-        terminal ? 'upload_failed' : 'upload_retry_wait',
-      );
+      const isPostSessionRetry =
+        session.state === 'ready' || session.state === 'final' || session.state === 'attract';
+      const nextSessionState = isPostSessionRetry
+        ? session.state
+        : reduceSessionState(session.state, terminal ? 'upload_failed' : 'upload_retry_wait');
       const state: UploadJobState = terminal ? 'failed' : 'retry_wait';
       this.updateUploadJob(
         jobId,
@@ -1285,12 +1407,14 @@ export class LocalRepository {
           WHERE id = ?`,
         )
         .run(jobId);
-      this.database.raw
-        .prepare(
-          `UPDATE sessions SET state = ?, last_error_code = ?, last_error_message = ?,
-            updated_at = ? WHERE id = ? AND state = 'uploading'`,
-        )
-        .run(nextSessionState, input.errorCode, input.errorMessage, now, job.sessionId);
+      if (!isPostSessionRetry) {
+        this.database.raw
+          .prepare(
+            `UPDATE sessions SET state = ?, last_error_code = ?, last_error_message = ?,
+              updated_at = ? WHERE id = ? AND state IN ('uploading', 'pending_upload')`,
+          )
+          .run(nextSessionState, input.errorCode, input.errorMessage, now, job.sessionId);
+      }
       return this.requireUploadJob(jobId);
     })();
   }
@@ -1564,8 +1688,8 @@ export class LocalRepository {
   private insertFrameSlots(frameId: string, slots: FrameLayout): void {
     const statement = this.database.raw.prepare(
       `INSERT INTO frame_slots
-        (frame_id, slot_index, z_index, name, x, y, width, height, crop_mode)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (frame_id, slot_index, z_index, name, x, y, width, height, rotation, layer_placement, crop_mode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const slot of slots) {
       statement.run(
@@ -1577,6 +1701,8 @@ export class LocalRepository {
         slot.y,
         slot.width,
         slot.height,
+        slot.rotation,
+        slot.layerPlacement,
         slot.cropMode,
       );
     }
@@ -1618,7 +1744,7 @@ function loadFrameRows(database: BoothDatabase, suffix: string, params: unknown[
   const placeholders = rows.map(() => '?').join(',');
   const allSlots = database.raw
     .prepare(
-      `SELECT frame_id, slot_index, z_index, name, x, y, width, height, crop_mode
+      `SELECT frame_id, slot_index, z_index, name, x, y, width, height, rotation, layer_placement, crop_mode
       FROM frame_slots WHERE frame_id IN (${placeholders}) ORDER BY slot_index`,
     )
     .all(...rows.map((r) => String((r as Record<string, unknown>).id))) as Record<
@@ -1635,6 +1761,8 @@ function loadFrameRows(database: BoothDatabase, suffix: string, params: unknown[
       y: number;
       width: number;
       height: number;
+      rotation: number;
+      layerPlacement: string;
       cropMode: string;
     }[]
   >();
@@ -1653,6 +1781,8 @@ function loadFrameRows(database: BoothDatabase, suffix: string, params: unknown[
       y: Number(slot.y),
       width: Number(slot.width),
       height: Number(slot.height),
+      rotation: Number(slot.rotation),
+      layerPlacement: String(slot.layer_placement),
       cropMode: String(slot.crop_mode),
     });
   }
